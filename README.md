@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/images/icon.png" width="100" alt="CareSakhi Partner Logo" />
+  <img src="./assets/images/logo-full.png" width="100" alt="CareSakhi Partner Logo" />
 </p>
 
 <h1 align="center">CareSakhi Partner</h1>
