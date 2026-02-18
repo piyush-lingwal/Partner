@@ -1,3 +1,16 @@
+/**
+ * Input — Styled text field with validation support.
+ *
+ * Features:
+ * - Focus ring that changes border color to primary
+ * - Error state with red border + error message below
+ * - Optional helper text (shown when no error)
+ * - Password mode with eye/eye-off toggle
+ * - Leading and trailing icon slots
+ *
+ * Extends all standard `TextInputProps` so any RN TextInput prop can be passed.
+ */
+
 import React, { useState } from 'react';
 import {
   View,
@@ -48,8 +61,8 @@ export function Input({
         <TextInput
           style={[
             styles.input,
-            leftIcon && styles.inputWithLeftIcon,
-            (rightIcon || isPassword) && styles.inputWithRightIcon,
+            leftIcon ? styles.inputWithLeftIcon : undefined,
+            (rightIcon || isPassword) ? styles.inputWithRightIcon : undefined,
           ]}
           placeholderTextColor={colors.neutral[400]}
           onFocus={() => setIsFocused(true)}

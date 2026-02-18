@@ -5,31 +5,47 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  Image,
   TextInput,
   Modal,
   ScrollView,
+  StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Search,
-  Filter,
   ShoppingCart,
   Plus,
   Minus,
   X,
   Check,
-  Star,
+  Package,
 } from 'lucide-react-native';
-import { colors, spacing, borderRadius, shadows } from '../../theme';
-import { Card, Badge, Button, SkeletonCard } from '../../components';
+import { LinearGradient } from 'expo-linear-gradient';
+import { colors, pharmacyColors, pharmacyGradients, spacing, borderRadius, shadows } from '../../theme';
+import { Badge, Button, SkeletonCard } from '../../components';
 import { useCart } from '../../context/CartContext';
 import { productApi } from '../../services/api';
-import { Product } from '../../services/mockData';
+import { Product } from '../../services/types';
 
+import { useLanguage } from '../../context/LanguageContext';
+
+/**
+ * Products Catalog Screen
+ *
+ * Browse and search for products available for order.
+ *
+ * Features:
+ * - Category filtering (Sanitary Pads, Cups, etc.).
+ * - Search functionality (name, brand, description).
+ * - Product grid with quick-add to cart.
+ * - Detailed product modal with quantity selection.
+ *
+ * @component
+ */
 export default function ProductsScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { items, addToCart, getItemCount } = useCart();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
@@ -44,6 +60,8 @@ export default function ProductsScreen() {
     loadData();
   }, []);
 
+  // Re-fetch products whenever category or search changes;
+  // separate from initial loadData because categories are loaded once
   useEffect(() => {
     loadProducts();
   }, [selectedCategory, searchQuery]);
@@ -73,6 +91,16 @@ export default function ProductsScreen() {
     }
   };
 
+  // Quick-add adds 1 unit directly, bypassing the detail modal.
+  // The "added" state triggers a brief checkmark flash on the product card
+  // to give visual confirmation without interrupting browsing.
+  const handleQuickAdd = (product: Product) => {
+    if (!product.in_stock) return; // Block adding out-of-stock products
+    addToCart(product, 1);
+    setAddedToCart(product.id);
+    setTimeout(() => setAddedToCart(null), 1500);
+  };
+
   const getCartQuantity = (productId: string) => {
     const item = items.find(i => i.product.id === productId);
     return item?.quantity || 0;
@@ -80,140 +108,165 @@ export default function ProductsScreen() {
 
   const renderProduct = ({ item }: { item: Product }) => {
     const cartQty = getCartQuantity(item.id);
-    const discount = Math.round(((item.mrp - item.price) / item.mrp) * 100);
+    const outOfStock = !item.in_stock || item.stock_qty <= 0;
 
     return (
-      <Card
-        variant="elevated"
-        padding="none"
-        style={styles.productCard}
+      <TouchableOpacity
+        style={[styles.productCard, outOfStock && styles.productCardOutOfStock]}
         onPress={() => {
           setSelectedProduct(item);
-          setQuantity(item.minOrderQty);
+          setQuantity(item.min_order_qty);
         }}
+        activeOpacity={0.9}
       >
-        <View style={styles.imageContainer}>
-          <Image source={{ uri: item.image }} style={styles.productImage} />
-          {discount > 0 && (
-            <View style={styles.discountBadge}>
-              <Text style={styles.discountText}>{discount}% OFF</Text>
-            </View>
-          )}
-          {cartQty > 0 && (
-            <View style={styles.cartBadge}>
-              <ShoppingCart size={12} color={colors.neutral[0]} />
-              <Text style={styles.cartBadgeText}>{cartQty}</Text>
-            </View>
-          )}
-        </View>
-        <View style={styles.productInfo}>
-          <Text style={styles.brandName}>{item.brand}</Text>
-          <Text style={styles.productName} numberOfLines={2}>
-            {item.name}
-          </Text>
-          <Text style={styles.unit}>{item.unit}</Text>
-          <View style={styles.priceRow}>
-            <Text style={styles.price}>Rs.{item.price}</Text>
-            <Text style={styles.mrp}>Rs.{item.mrp}</Text>
+        <View>
+          <View style={styles.productImagePlaceholder}>
+            <Package size={36} color={colors.primary[300]} />
           </View>
-          {!item.inStock && (
-            <Badge label="Out of Stock" variant="error" size="sm" style={styles.stockBadge} />
+          {outOfStock && (
+            <View style={styles.outOfStockOverlay}>
+              <Text style={styles.outOfStockText}>{t('products', 'outOfStock')}</Text>
+            </View>
           )}
         </View>
-        {addedToCart === item.id && (
-          <View style={styles.addedOverlay}>
-            <Check size={24} color={colors.success[500]} />
-            <Text style={styles.addedText}>Added!</Text>
+
+        {cartQty > 0 && !outOfStock && (
+          <View style={styles.cartBadge}>
+            <Text style={styles.cartBadgeText}>{cartQty}</Text>
           </View>
         )}
-      </Card>
+
+        <View style={styles.productInfo}>
+          <Text style={[styles.productName, outOfStock && styles.textMuted]} numberOfLines={2}>{item.name}</Text>
+          <Text style={styles.productBrand}>{item.brand}</Text>
+
+          <View style={styles.productPriceRow}>
+            <Text style={[styles.productPrice, outOfStock && styles.textMuted]}>₹{item.price}</Text>
+            <Text style={styles.productMrp}>₹{item.mrp}</Text>
+          </View>
+        </View>
+
+        {/* Circular Add Button — hidden when out of stock */}
+        {!outOfStock && (
+          <TouchableOpacity
+            style={styles.addBtn}
+            onPress={(e) => {
+              e.stopPropagation();
+              handleQuickAdd(item);
+            }}
+          >
+            {addedToCart === item.id ? (
+              <Check size={18} color="#FFFFFF" />
+            ) : (
+              <Plus size={20} color="#FFFFFF" />
+            )}
+          </TouchableOpacity>
+        )}
+      </TouchableOpacity>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Products</Text>
-        <TouchableOpacity
-          style={styles.cartButton}
-          onPress={() => router.push('/(pharmacy)/cart')}
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#ee82ee" />
+
+      {/* Curved Violet Header */}
+      <View style={styles.headerContainer}>
+        <LinearGradient
+          colors={['#ee82ee', '#A78BFA']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.curvedHeader}
         >
-          <ShoppingCart size={22} color={colors.text.primary} />
-          {getItemCount() > 0 && (
-            <View style={styles.cartCount}>
-              <Text style={styles.cartCountText}>{getItemCount()}</Text>
+          <SafeAreaView edges={['top']} style={styles.headerContent}>
+            <View style={styles.headerTop}>
+              <Text style={styles.headerTitle}>{t('products', 'browseProducts')}</Text>
+              <TouchableOpacity
+                style={styles.cartButton}
+                onPress={() => router.push('/(pharmacy)/cart')}
+              >
+                <ShoppingCart size={22} color="#8B5CF6" />
+                {getItemCount() > 0 && (
+                  <View style={styles.cartCount}>
+                    <Text style={styles.cartCountText}>{getItemCount()}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
             </View>
-          )}
-        </TouchableOpacity>
+
+            <View style={styles.searchContainer}>
+              <Search size={20} color="#9CA3AF" />
+              <TextInput
+                style={styles.searchInput}
+                placeholder={t('products', 'searchPlaceholder')}
+                placeholderTextColor="#9CA3AF"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </View>
+          </SafeAreaView>
+        </LinearGradient>
       </View>
 
-      <View style={styles.searchContainer}>
-        <View style={styles.searchInputWrapper}>
-          <Search size={20} color={colors.neutral[400]} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search products..."
-            placeholderTextColor={colors.neutral[400]}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-        </View>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.categoriesContainer}
-        contentContainerStyle={styles.categoriesContent}
-      >
-        <TouchableOpacity
-          style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
-          onPress={() => setSelectedCategory('')}
-        >
-          <Text
-            style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}
+      <View style={styles.contentContainer}>
+        {/* Modern Categories */}
+        <View style={styles.categoriesWrapper}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoriesContent}
           >
-            All
-          </Text>
-        </TouchableOpacity>
-        {categories.map(cat => (
-          <TouchableOpacity
-            key={cat.id}
-            style={[styles.categoryChip, selectedCategory === cat.id && styles.categoryChipActive]}
-            onPress={() => setSelectedCategory(cat.id)}
-          >
-            <Text
-              style={[
-                styles.categoryChipText,
-                selectedCategory === cat.id && styles.categoryChipTextActive,
-              ]}
+            <TouchableOpacity
+              style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
+              onPress={() => setSelectedCategory('')}
             >
-              {cat.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      {loading ? (
-        <View style={styles.loadingGrid}>
-          {[1, 2, 3, 4].map(i => (
-            <View key={i} style={styles.skeletonCard}>
-              <SkeletonCard showImage lines={3} />
-            </View>
-          ))}
+              <Text
+                style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}
+              >
+                {t('products', 'allProducts')}
+              </Text>
+            </TouchableOpacity>
+            {categories.map(cat => (
+              <TouchableOpacity
+                key={cat.id}
+                style={[styles.categoryChip, selectedCategory === cat.name && styles.categoryChipActive]}
+                onPress={() => setSelectedCategory(cat.name)}
+              >
+                <Text
+                  style={[
+                    styles.categoryChipText,
+                    selectedCategory === cat.name && styles.categoryChipTextActive,
+                  ]}
+                >
+                  {cat.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </View>
-      ) : (
-        <FlatList
-          data={products}
-          renderItem={renderProduct}
-          keyExtractor={item => item.id}
-          numColumns={2}
-          contentContainerStyle={styles.productList}
-          columnWrapperStyle={styles.productRow}
-          showsVerticalScrollIndicator={false}
-        />
-      )}
 
+        {loading ? (
+          <View style={styles.loadingGrid}>
+            {[1, 2, 3, 4].map(i => (
+              <View key={i} style={styles.skeletonCard}>
+                <SkeletonCard showImage lines={3} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <FlatList
+            data={products}
+            renderItem={renderProduct}
+            keyExtractor={item => item.id}
+            numColumns={2}
+            contentContainerStyle={styles.productList}
+            columnWrapperStyle={styles.productRow}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
+
+      {/* Product Details Modal */}
       <Modal
         visible={!!selectedProduct}
         animationType="slide"
@@ -231,22 +284,22 @@ export default function ProductsScreen() {
 
             {selectedProduct && (
               <ScrollView showsVerticalScrollIndicator={false}>
-                <Image
-                  source={{ uri: selectedProduct.image }}
-                  style={styles.modalImage}
-                />
+                <View style={styles.modalImagePlaceholder}>
+                  <Package size={64} color={colors.primary[300]} />
+                  <Text style={styles.modalPlaceholderText}>{selectedProduct.brand}</Text>
+                </View>
                 <View style={styles.modalInfo}>
                   <Text style={styles.modalBrand}>{selectedProduct.brand}</Text>
                   <Text style={styles.modalName}>{selectedProduct.name}</Text>
-                  <Text style={styles.modalUnit}>{selectedProduct.unit}</Text>
+                  <Text style={styles.modalUnit}>{selectedProduct.unit} {t('products', 'perUnit')}</Text>
 
                   <View style={styles.modalPriceRow}>
                     <View>
-                      <Text style={styles.modalPrice}>Rs. {selectedProduct.price}</Text>
-                      <Text style={styles.modalMrp}>MRP: Rs. {selectedProduct.mrp}</Text>
+                      <Text style={styles.modalPrice}>₹{selectedProduct.price}</Text>
+                      <Text style={styles.modalMrp}>{t('products', 'mrp')}: ₹{selectedProduct.mrp}</Text>
                     </View>
                     <Badge
-                      label={`Save Rs.${selectedProduct.mrp - selectedProduct.price}`}
+                      label={`${t('products', 'saveAmount')}${selectedProduct.mrp - selectedProduct.price}`}
                       variant="success"
                     />
                   </View>
@@ -254,15 +307,15 @@ export default function ProductsScreen() {
                   <Text style={styles.modalDescription}>{selectedProduct.description}</Text>
 
                   <View style={styles.quantitySection}>
-                    <Text style={styles.quantityLabel}>Quantity</Text>
+                    <Text style={styles.quantityLabel}>{t('products', 'quantity')}</Text>
                     <Text style={styles.minQty}>
-                      Min order: {selectedProduct.minOrderQty} units
+                      {t('products', 'minOrderUnits', { qty: selectedProduct.min_order_qty })}
                     </Text>
                     <View style={styles.quantityControls}>
                       <TouchableOpacity
                         style={styles.quantityButton}
                         onPress={() =>
-                          setQuantity(Math.max(selectedProduct.minOrderQty, quantity - 1))
+                          setQuantity(Math.max(selectedProduct.min_order_qty, quantity - 1))
                         }
                       >
                         <Minus size={20} color={colors.text.primary} />
@@ -278,18 +331,19 @@ export default function ProductsScreen() {
                   </View>
 
                   <View style={styles.modalTotal}>
-                    <Text style={styles.totalLabel}>Total</Text>
+                    <Text style={styles.totalLabel}>{t('products', 'total')}</Text>
                     <Text style={styles.totalValue}>
-                      Rs. {(selectedProduct.price * quantity).toLocaleString()}
+                      ₹{(selectedProduct.price * quantity).toLocaleString()}
                     </Text>
                   </View>
 
                   <Button
-                    title={selectedProduct.inStock ? 'Add to Cart' : 'Out of Stock'}
+                    title={selectedProduct.in_stock ? t('products', 'addToCart') : t('products', 'outOfStock')}
                     onPress={handleAddToCart}
-                    disabled={!selectedProduct.inStock}
+                    disabled={!selectedProduct.in_stock}
                     fullWidth
                     size="lg"
+                    gradientColors={pharmacyGradients.primary}
                     icon={<ShoppingCart size={20} color={colors.neutral[0]} />}
                   />
                 </View>
@@ -298,32 +352,46 @@ export default function ProductsScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background.secondary,
+    backgroundColor: '#F9FAFB',
   },
-  header: {
+  headerContainer: {
+    height: 180,
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
+  },
+  curvedHeader: {
+    height: 180,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    paddingHorizontal: spacing.lg,
+  },
+  headerContent: {
+    flex: 1,
+  },
+  headerTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
   },
-  title: {
+  headerTitle: {
     fontSize: 24,
     fontFamily: 'Inter-Bold',
-    color: colors.text.primary,
+    color: '#FFFFFF',
   },
   cartButton: {
     width: 44,
     height: 44,
     borderRadius: borderRadius.full,
-    backgroundColor: colors.neutral[0],
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.sm,
@@ -335,56 +403,58 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#EF4444',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   cartCountText: {
-    fontSize: 11,
+    fontSize: 10,
     fontFamily: 'Inter-Bold',
-    color: colors.neutral[0],
+    color: '#FFFFFF',
   },
   searchContainer: {
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  searchInputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.neutral[0],
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 48,
-    ...shadows.sm,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 30,
+    paddingHorizontal: spacing.lg,
+    height: 50,
+    ...shadows.md,
   },
   searchInput: {
     flex: 1,
     marginLeft: spacing.sm,
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: 'Inter-Regular',
     color: colors.text.primary,
   },
-  categoriesContainer: {
-    maxHeight: 50,
+  contentContainer: {
+    flex: 1,
+    marginTop: -20, // Overlap deeply into header
+  },
+  categoriesWrapper: {
     marginBottom: spacing.md,
   },
   categoriesContent: {
     paddingHorizontal: spacing.lg,
-    gap: spacing.sm,
+    paddingRight: spacing.sm,
   },
   categoryChip: {
     paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.neutral[0],
+    paddingHorizontal: 20,
+    borderRadius: 25,
+    backgroundColor: '#FFFFFF',
+    marginRight: 10,
+    ...shadows.sm,
     borderWidth: 1,
-    borderColor: colors.border.light,
-    marginRight: spacing.sm,
+    borderColor: 'transparent',
   },
   categoryChipActive: {
-    backgroundColor: colors.primary[500],
-    borderColor: colors.primary[500],
+    backgroundColor: '#8B5CF6',
+    borderColor: '#8B5CF6',
   },
   categoryChipText: {
     fontSize: 14,
@@ -392,7 +462,8 @@ const styles = StyleSheet.create({
     color: colors.text.secondary,
   },
   categoryChipTextActive: {
-    color: colors.neutral[0],
+    color: '#FFFFFF',
+    fontFamily: 'Inter-SemiBold',
   },
   loadingGrid: {
     flexDirection: 'row',
@@ -405,110 +476,104 @@ const styles = StyleSheet.create({
   },
   productList: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
+    paddingBottom: spacing.xl * 4,
+    paddingTop: spacing.sm,
   },
   productRow: {
     justifyContent: 'space-between',
     marginBottom: spacing.md,
   },
+  // Modern Product Card
   productCard: {
-    width: '48%',
+    width: '48%', // Grid Layout
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    ...shadows.md,
+    paddingBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.1)',
     overflow: 'hidden',
-  },
-  imageContainer: {
     position: 'relative',
-    height: 140,
-    backgroundColor: colors.neutral[100],
   },
-  productImage: {
+  productImagePlaceholder: {
     width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
+    height: 90,
+    backgroundColor: '#F3E8FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
   },
-  discountBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: colors.error[500],
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: borderRadius.xs,
+  productInfo: {
+    padding: 10,
+    paddingBottom: 4,
   },
-  discountText: {
+  productName: {
+    fontSize: 13,
+    fontFamily: 'Inter-SemiBold',
+    color: colors.text.primary,
+    marginBottom: 4,
+    height: 36,
+  },
+  productBrand: {
     fontSize: 10,
+    fontFamily: 'Inter-Medium',
+    color: colors.text.tertiary,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  productPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    marginBottom: 8,
+  },
+  productPrice: {
+    fontSize: 15,
     fontFamily: 'Inter-Bold',
-    color: colors.neutral[0],
+    color: '#7C3AED',
+  },
+  productMrp: {
+    fontSize: 11,
+    fontFamily: 'Inter-Regular',
+    color: colors.text.tertiary,
+    textDecorationLine: 'line-through',
+  },
+  addBtn: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#8B5CF6', // Violet
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    zIndex: 10,
   },
   cartBadge: {
     position: 'absolute',
     top: 8,
     right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary[500],
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: borderRadius.xs,
-    gap: 2,
-  },
-  cartBadgeText: {
-    fontSize: 10,
-    fontFamily: 'Inter-Bold',
-    color: colors.neutral[0],
-  },
-  productInfo: {
-    padding: spacing.sm,
-  },
-  brandName: {
-    fontSize: 11,
-    fontFamily: 'Inter-Medium',
-    color: colors.text.tertiary,
-    textTransform: 'uppercase',
-  },
-  productName: {
-    fontSize: 14,
-    fontFamily: 'Inter-SemiBold',
-    color: colors.text.primary,
-    marginTop: 2,
-    height: 38,
-  },
-  unit: {
-    fontSize: 12,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.secondary,
-    marginTop: 2,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    gap: spacing.sm,
-  },
-  price: {
-    fontSize: 16,
-    fontFamily: 'Inter-Bold',
-    color: colors.primary[600],
-  },
-  mrp: {
-    fontSize: 13,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.tertiary,
-    textDecorationLine: 'line-through',
-  },
-  stockBadge: {
-    marginTop: spacing.sm,
-  },
-  addedOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255,255,255,0.95)',
+    backgroundColor: '#EF4444',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 5,
+    zIndex: 5,
   },
-  addedText: {
-    fontSize: 14,
-    fontFamily: 'Inter-SemiBold',
-    color: colors.success[500],
-    marginTop: 4,
+  cartBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontFamily: 'Inter-Bold',
   },
   modalOverlay: {
     flex: 1,
@@ -534,10 +599,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadows.md,
   },
-  modalImage: {
+  modalImagePlaceholder: {
     width: '100%',
-    height: 250,
-    resizeMode: 'cover',
+    height: 180,
+    backgroundColor: '#F3E8FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  modalPlaceholderText: {
+    fontSize: 14,
+    fontFamily: 'Inter-SemiBold',
+    color: colors.primary[400],
+    textTransform: 'uppercase',
+    letterSpacing: 1,
   },
   modalInfo: {
     padding: spacing.lg,
@@ -545,7 +620,7 @@ const styles = StyleSheet.create({
   modalBrand: {
     fontSize: 13,
     fontFamily: 'Inter-SemiBold',
-    color: colors.primary[500],
+    color: pharmacyColors.primary[500],
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
@@ -573,7 +648,7 @@ const styles = StyleSheet.create({
   modalPrice: {
     fontSize: 28,
     fontFamily: 'Inter-Bold',
-    color: colors.primary[600],
+    color: pharmacyColors.primary[600],
   },
   modalMrp: {
     fontSize: 14,
@@ -645,5 +720,35 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontFamily: 'Inter-Bold',
     color: colors.text.primary,
+  },
+  productCardOutOfStock: {
+    opacity: 0.7,
+  },
+  outOfStockOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+  },
+  outOfStockText: {
+    fontSize: 13,
+    fontFamily: 'Inter-Bold',
+    color: '#FFFFFF',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    backgroundColor: 'rgba(239,68,68,0.85)',
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  textMuted: {
+    color: colors.text.tertiary,
   },
 });

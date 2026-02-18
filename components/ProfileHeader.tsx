@@ -1,3 +1,13 @@
+/**
+ * ProfileHeader — Gradient hero card showing user identity.
+ *
+ * Displays the user's name, partner ID, and a role icon (Store/Package)
+ * on a full-width gradient background. Colors adapt based on the `role`
+ * prop (pharmacy = purple, distributor = pink).
+ *
+ * Used at the top of the Profile screen.
+ */
+
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,7 +29,7 @@ export function ProfileHeader({ name, id, role }: ProfileHeaderProps) {
   return (
     <View style={styles.container}>
       <LinearGradient
-        colors={roleGradient}
+        colors={roleGradient as [string, string, ...string[]]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.card}

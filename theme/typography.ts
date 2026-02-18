@@ -1,3 +1,16 @@
+/**
+ * Typography Tokens — font families, sizes, and pre-built text style presets.
+ *
+ * Fonts: The app uses the Inter family, loaded via expo-font in _layout.tsx.
+ * The fontFamily strings (e.g., "Inter-Bold") must exactly match the names
+ * registered in the font loading step.
+ *
+ * Usage: Import `textStyles` for complete, ready-to-spread style objects.
+ * Import `typography` for individual tokens when building custom styles.
+ */
+
+// ─── Base Tokens ─────────────────────────────────────────────────────────────
+
 export const typography = {
   fontFamily: {
     regular: 'Inter-Regular',
@@ -17,11 +30,15 @@ export const typography = {
     hero: 40,
   },
   lineHeight: {
-    tight: 1.2,
-    normal: 1.5,
-    relaxed: 1.75,
+    tight: 1.2,                // Headings
+    normal: 1.5,               // Body text
+    relaxed: 1.75,             // Long-form content
   },
 };
+
+// ─── Pre-built Text Styles ───────────────────────────────────────────────────
+// Use these directly in StyleSheet to maintain typographic consistency.
+// Example: `StyleSheet.create({ title: { ...textStyles.h1, color: colors.text.primary } })`
 
 export const textStyles = {
   hero: {

@@ -21,11 +21,22 @@ import {
 import { colors, spacing, borderRadius } from '../../theme';
 import { Card, EmptyState } from '../../components';
 import { notificationApi } from '../../services/api';
-import { Notification } from '../../services/mockData';
+import { Notification } from '../../services/types';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
+
+/**
+ * Distributor Notifications Screen
+ *
+ * Displays a list of notifications including orders, stock alerts, and rewards.
+ * Allows pul-to-refresh to fetch latest notifications.
+ *
+ * @component
+ */
 export default function DistributorNotificationsScreen() {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,11 +61,17 @@ export default function DistributorNotificationsScreen() {
     fetchNotifications();
   };
 
+  // Optimistic UI: update local state immediately rather than waiting for
+  // re-fetch, so the user sees the "read" style change instantly
   const handleMarkAllRead = async () => {
-    await notificationApi.markAllAsRead();
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
+    if (user?.id) {
+      await notificationApi.markAllAsRead(user.id);
+      setNotifications(notifications.map(n => ({ ...n, read: true })));
+    }
   };
 
+  // Mark individual notification as read on tap, then deep-link to the
+  // referenced resource (e.g. order detail) when action_type is present
   const handleNotificationPress = async (notification: Notification) => {
     if (!notification.read) {
       await notificationApi.markAsRead(notification.id);
@@ -63,8 +80,10 @@ export default function DistributorNotificationsScreen() {
       );
     }
 
-    if (notification.actionType === 'order' && notification.actionId) {
-      router.push(`/(distributor)/order/${notification.actionId}` as any);
+    if (notification.action_type === 'order' && notification.action_id) {
+      router.push(`/(distributor)/order/${notification.action_id}` as any);
+    } else if (notification.action_type === 'chat' && notification.action_id) {
+      router.push(`/(distributor)/chat/${notification.action_id}` as any);
     }
   };
 
@@ -98,6 +117,8 @@ export default function DistributorNotificationsScreen() {
     }
   };
 
+  // Human-readable relative timestamps ("3h ago") instead of absolute dates
+  // because recency is more meaningful in a notification feed
   const formatTime = (dateString: string) => {
     const date = new Date(dateString);
     const now = new Date();
@@ -106,10 +127,10 @@ export default function DistributorNotificationsScreen() {
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const minutes = Math.floor(diff / (1000 * 60));
 
-    if (days > 0) return `${days}d ago`;
-    if (hours > 0) return `${hours}h ago`;
-    if (minutes > 0) return `${minutes}m ago`;
-    return 'Just now';
+    if (days > 0) return t('notifications', 'daysAgo', { n: days });
+    if (hours > 0) return t('notifications', 'hoursAgo', { n: hours });
+    if (minutes > 0) return t('notifications', 'minutesAgo', { n: minutes });
+    return t('notifications', 'justNow');
   };
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -135,7 +156,7 @@ export default function DistributorNotificationsScreen() {
           <Text style={styles.notificationMessage} numberOfLines={2}>
             {item.message}
           </Text>
-          <Text style={styles.notificationTime}>{formatTime(item.createdAt)}</Text>
+          <Text style={styles.notificationTime}>{formatTime(item.created_at)}</Text>
         </View>
       </View>
     </Card>
@@ -147,7 +168,7 @@ export default function DistributorNotificationsScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <ArrowLeft size={24} color={colors.text.primary} />
         </TouchableOpacity>
-        <Text style={styles.title}>Notifications</Text>
+        <Text style={styles.title}>{t('notifications', 'title')}</Text>
         {unreadCount > 0 && (
           <TouchableOpacity onPress={handleMarkAllRead} style={styles.markReadButton}>
             <CheckCheck size={20} color={colors.primary[500]} />
@@ -157,7 +178,7 @@ export default function DistributorNotificationsScreen() {
 
       {unreadCount > 0 && (
         <View style={styles.unreadBanner}>
-          <Text style={styles.unreadText}>{unreadCount} unread notifications</Text>
+          <Text style={styles.unreadText}>{unreadCount} {t('notifications', 'unreadNotifications')}</Text>
         </View>
       )}
 

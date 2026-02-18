@@ -1,3 +1,11 @@
+/**
+ * SplashScreen — Animated brand intro shown during the initial 2.5 s delay.
+ *
+ * Renders the CareSakhi logo with a parallel fade-in (0 → 1, 800 ms) and
+ * spring-scale (0.8 → 1) animation. This screen is rendered inline by
+ * `IndexScreen`, not as a standalone route.
+ */
+
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, Image } from 'react-native';
 import { colors } from '../theme';
@@ -34,11 +42,11 @@ export default function SplashScreen() {
         ]}
       >
         <Image
-          source={require('../assets/images/unnamed-removebg-preview_(1).png')}
+          source={require('../assets/images/logo.png')}
           style={styles.logo}
           resizeMode="contain"
         />
-        <Text style={styles.tagline}>Healthcare Supply Made Simple</Text>
+        <Text style={styles.tagline}>Care that goes beyond products</Text>
       </Animated.View>
     </View>
   );

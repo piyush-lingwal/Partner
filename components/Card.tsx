@@ -1,5 +1,18 @@
+/**
+ * Card — Surface container with optional press handling and gradient fill.
+ *
+ * Variants:
+ * - `default`   — White background with subtle shadow
+ * - `elevated`  — Stronger shadow for prominent cards
+ * - `outlined`  — No shadow, thin border instead
+ * - `gradient`  — LinearGradient fill (requires `gradientColors` prop)
+ *
+ * If `onPress` is provided, the card is automatically wrapped in a
+ * TouchableOpacity, making the entire surface tappable.
+ */
+
 import React, { ReactNode } from 'react';
-import { View, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, ViewStyle, TouchableOpacity, StyleProp } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, borderRadius, spacing, shadows } from '../theme';
 
@@ -9,7 +22,7 @@ interface CardProps {
   gradientColors?: string[];
   padding?: 'none' | 'sm' | 'md' | 'lg';
   onPress?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 export function Card({
@@ -38,7 +51,7 @@ export function Card({
   if (variant === 'gradient' && gradientColors) {
     const content = (
       <LinearGradient
-        colors={gradientColors}
+        colors={gradientColors as any}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.gradient, { padding: paddingValues[padding] }]}

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useLanguage } from '../../../context/LanguageContext'; // Import hook
 import {
   ArrowLeft,
   Package,
@@ -21,20 +22,40 @@ import {
 } from 'lucide-react-native';
 import { colors, spacing, borderRadius } from '../../../theme';
 import { Card, Badge, Button, SkeletonLoader } from '../../../components';
+import { useAuth } from '../../../context/AuthContext';
 import { orderApi } from '../../../services/api';
-import { Order, OrderStatus } from '../../../services/mockData';
+import { Order, OrderStatus } from '../../../services/types';
 
-const actionableStatuses: { current: OrderStatus; next: OrderStatus; label: string }[] = [
-  { current: 'pending', next: 'accepted', label: 'Accept Order' },
-  { current: 'accepted', next: 'processing', label: 'Start Processing' },
-  { current: 'processing', next: 'packed', label: 'Mark as Packed' },
-  { current: 'packed', next: 'dispatched', label: 'Dispatch Order' },
-  { current: 'dispatched', next: 'delivered', label: 'Mark Delivered' },
+// Linear order pipeline: each status can only move to the next one.
+// This array drives both the UI label and the status‐transition logic,
+// keeping business rules in a single declarative source of truth.
+// Note: Labels here are keys for translation, not direct strings.
+const actionableStatuses: { current: OrderStatus; next: OrderStatus; labelKey: string }[] = [
+  { current: 'pending', next: 'accepted', labelKey: 'acceptOrder' },
+  { current: 'accepted', next: 'processing', labelKey: 'startProcessing' },
+  { current: 'processing', next: 'packed', labelKey: 'markPacked' },
+  { current: 'packed', next: 'dispatched', labelKey: 'dispatchOrder' },
+  { current: 'dispatched', next: 'delivered', labelKey: 'markDelivered' },
 ];
 
+/**
+ * Distributor Order Detail Screen
+ *
+ * Displays detailed information about a specific order, including items, status, and pharmacy details.
+ * Allows the distributor to update the order status (Accept, Process, Pack, Dispatch, Deliver) or reject it.
+ *
+ * Features:
+ * - Order timeline visualization.
+ * - Action buttons based on current status.
+ * - Call/Locate pharmacy options.
+ *
+ * @component
+ */
 export default function DistributorOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { user } = useAuth();
+  const { t } = useLanguage(); // Added hook
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -52,6 +73,8 @@ export default function DistributorOrderDetailScreen() {
     }
   };
 
+  // Look up which pipeline step matches the current order status;
+  // if none matches (e.g. order is already delivered), no action button is shown
   const handleUpdateStatus = async () => {
     if (!order) return;
 
@@ -60,7 +83,11 @@ export default function DistributorOrderDetailScreen() {
 
     setUpdating(true);
     try {
-      await orderApi.updateOrderStatus(order.id, action.next);
+      const result = await orderApi.updateOrderStatus(order.id, action.next);
+      if (!result.success) {
+        Alert.alert('Error', result.message);
+      }
+      // Re-fetch to get server-updated timestamps and status
       await loadOrder();
     } catch (error) {
       Alert.alert('Error', 'Failed to update order status');
@@ -70,8 +97,8 @@ export default function DistributorOrderDetailScreen() {
   };
 
   const handleRejectOrder = () => {
-    Alert.alert('Reject Order', 'Are you sure you want to reject this order?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(t('orders', 'rejectOrder'), t('orders', 'rejectConfirm'), [
+      { text: t('common', 'cancel'), style: 'cancel' },
       {
         text: 'Reject',
         style: 'destructive',
@@ -111,6 +138,10 @@ export default function DistributorOrderDetailScreen() {
 
   const currentAction = order ? actionableStatuses.find(a => a.current === order.status) : null;
 
+  // Buyer detection: if the current user placed this order (their ID is in pharmacy_id),
+  // hide all action buttons — buyers can only view, not accept/reject/process.
+  const isBuyer = order && user?.id === order.pharmacy_id;
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
@@ -136,7 +167,7 @@ export default function DistributorOrderDetailScreen() {
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
             <ArrowLeft size={24} color={colors.text.primary} />
           </TouchableOpacity>
-          <Text style={styles.title}>Order Not Found</Text>
+          <Text style={styles.title}>{t('orders', 'noOrders')}</Text>
         </View>
       </SafeAreaView>
     );
@@ -149,7 +180,7 @@ export default function DistributorOrderDetailScreen() {
           <ArrowLeft size={24} color={colors.text.primary} />
         </TouchableOpacity>
         <View style={styles.headerContent}>
-          <Text style={styles.title}>{order.orderNumber}</Text>
+          <Text style={styles.title}>{order.order_number}</Text>
           <Badge
             label={order.status.charAt(0).toUpperCase() + order.status.slice(1)}
             variant={getStatusVariant(order.status)}
@@ -164,40 +195,46 @@ export default function DistributorOrderDetailScreen() {
               <Building size={24} color={colors.primary[500]} />
             </View>
             <View style={styles.pharmacyInfo}>
-              <Text style={styles.pharmacyName}>{order.pharmacyName}</Text>
+              <Text style={styles.pharmacyName}>{order.pharmacy_name}</Text>
               {order.priority === 'urgent' && (
                 <Badge label="Urgent" variant="error" size="sm" />
               )}
             </View>
           </View>
           <View style={styles.pharmacyDetails}>
-            <View style={styles.detailRow}>
-              <MapPin size={16} color={colors.text.tertiary} />
-              <Text style={styles.detailText}>123 Medical Complex, Mumbai</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Phone size={16} color={colors.text.tertiary} />
-              <Text style={styles.detailText}>+91 98765 43210</Text>
-            </View>
+            {(order.pharmacy_address || order.pharmacy_city) && (
+              <View style={styles.detailRow}>
+                <MapPin size={16} color={colors.text.tertiary} />
+                <Text style={styles.detailText}>
+                  {[order.pharmacy_address, order.pharmacy_city].filter(Boolean).join(', ')}
+                </Text>
+              </View>
+            )}
+            {order.pharmacy_phone && (
+              <View style={styles.detailRow}>
+                <Phone size={16} color={colors.text.tertiary} />
+                <Text style={styles.detailText}>+91 {order.pharmacy_phone}</Text>
+              </View>
+            )}
           </View>
         </Card>
 
         <Card variant="elevated" padding="lg" style={styles.itemsCard}>
-          <Text style={styles.sectionTitle}>Order Items</Text>
+          <Text style={styles.sectionTitle}>{t('orders', 'items')}</Text>
           {order.items.map((item, index) => (
             <View
-              key={item.productId}
+              key={item.product_id}
               style={[styles.itemRow, index === order.items.length - 1 && styles.itemRowLast]}
             >
               <View style={styles.itemInfo}>
-                <Text style={styles.itemName}>{item.productName}</Text>
+                <Text style={styles.itemName}>{item.product_name}</Text>
                 <View style={styles.itemQuantities}>
                   <Text style={styles.itemQuantity}>
-                    Ordered: {item.quantity}
+                    {t('orders', 'ordered')} {item.quantity}
                   </Text>
                   {order.status !== 'pending' && (
                     <Text style={styles.itemFulfilled}>
-                      Fulfilled: {item.fulfilledQty}
+                      {t('orders', 'fulfilled')} {item.fulfilled_qty}
                     </Text>
                   )}
                 </View>
@@ -206,13 +243,13 @@ export default function DistributorOrderDetailScreen() {
             </View>
           ))}
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total Amount</Text>
-            <Text style={styles.totalValue}>Rs.{order.totalAmount.toLocaleString()}</Text>
+            <Text style={styles.totalLabel}>{t('orders', 'total')}</Text>
+            <Text style={styles.totalValue}>Rs.{order.total_amount.toLocaleString()}</Text>
           </View>
         </Card>
 
         <Card variant="elevated" padding="lg" style={styles.timelineCard}>
-          <Text style={styles.sectionTitle}>Order Timeline</Text>
+          <Text style={styles.sectionTitle}>{t('orders', 'orderTimeline')}</Text>
           {order.timeline.map((event, index) => (
             <View key={index} style={styles.timelineItem}>
               <View style={styles.timelineIconContainer}>
@@ -239,11 +276,13 @@ export default function DistributorOrderDetailScreen() {
           ))}
         </Card>
 
-        {currentAction && (
+        {/* Action buttons only shown for received orders (distributor is fulfiller).
+           Hidden when the user is the buyer (their own placed orders). */}
+        {currentAction && !isBuyer && (
           <View style={styles.actionsContainer}>
             {order.status === 'pending' && (
               <Button
-                title="Reject Order"
+                title={t('orders', 'rejectOrder')}
                 onPress={handleRejectOrder}
                 variant="outline"
                 size="lg"
@@ -252,7 +291,7 @@ export default function DistributorOrderDetailScreen() {
               />
             )}
             <Button
-              title={currentAction.label}
+              title={t('orders', currentAction.labelKey)}
               onPress={handleUpdateStatus}
               loading={updating}
               size="lg"

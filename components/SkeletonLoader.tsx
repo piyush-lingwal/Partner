@@ -1,3 +1,15 @@
+/**
+ * SkeletonLoader / SkeletonCard — Loading placeholders with pulse animation.
+ *
+ * `SkeletonLoader` is a single animated rectangle that fades its opacity
+ * between 0.4 and 0.7 in a continuous loop, simulating a shimmer effect.
+ * Width, height, and border radius are fully configurable.
+ *
+ * `SkeletonCard` composes multiple SkeletonLoader lines into a card-like
+ * layout, optionally including a large image placeholder at the top.
+ * The last line is shorter (60%) to visually imply a truncated sentence.
+ */
+
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, ViewStyle } from 'react-native';
 import { colors, borderRadius } from '../theme';
@@ -46,7 +58,7 @@ export function SkeletonLoader({
       style={[
         styles.skeleton,
         {
-          width,
+          width: width as import('react-native').DimensionValue,
           height,
           borderRadius: radius,
           opacity,

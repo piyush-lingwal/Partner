@@ -1,3 +1,10 @@
+/**
+ * AboutUsScreen — Static informational page.
+ *
+ * rRenders company mission, values, and impact stats.
+ * Purely presentational with no interactive logic beyond navigation.
+ */
+
 import React from 'react';
 import {
   View,

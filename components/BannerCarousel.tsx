@@ -1,3 +1,18 @@
+/**
+ * BannerCarousel — Auto-scrolling promotional banner slider.
+ *
+ * Features:
+ * - Snap-to-interval horizontal ScrollView (not pagingEnabled — allows
+ *   edge-to-edge banners with consistent gap)
+ * - Auto-play with configurable interval (default 3.5s)
+ * - Two layout modes per banner:
+ *   - `fullImage: true`  → Image fills the entire card (promotional posters)
+ *   - `fullImage: false` → Gradient background with title/subtitle + side image
+ * - Responsive: scales banner width to viewport, adjusts font sizes for
+ *   small screens (<380px)
+ * - Dot pagination indicator
+ */
+
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
@@ -6,21 +21,19 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
-  Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from 'react-native';
 import { spacing, borderRadius } from '../theme';
 
-const { width } = Dimensions.get('window');
-const BANNER_WIDTH = width - spacing.lg * 2;
-
 interface Banner {
   id: string;
-  title: string;
-  subtitle: string;
-  image: string;
-  gradientColors: string[];
+  title?: string;
+  subtitle?: string;
+  image: any; // string (URL) or number (require result)
+  gradientColors?: string[];
+  fullImage?: boolean;
 }
 
 interface BannerCarouselProps {
@@ -36,7 +49,13 @@ export function BannerCarousel({
 }: BannerCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const scrollViewRef = useRef<ScrollView>(null);
-  const scrollX = useRef(new Animated.Value(0)).current;
+  const { width: screenWidth } = useWindowDimensions();
+
+  // Calculate responsive banner width
+  const horizontalPadding = spacing.md * 2;
+  const bannerWidth = screenWidth - horizontalPadding;
+  const bannerGap = spacing.sm;
+  const isSmallScreen = screenWidth < 380;
 
   useEffect(() => {
     if (autoPlay && banners.length > 1) {
@@ -44,7 +63,7 @@ export function BannerCarousel({
         setActiveIndex((current) => {
           const nextIndex = (current + 1) % banners.length;
           scrollViewRef.current?.scrollTo({
-            x: nextIndex * (BANNER_WIDTH + spacing.md),
+            x: nextIndex * (bannerWidth + bannerGap),
             animated: true,
           });
           return nextIndex;
@@ -53,11 +72,11 @@ export function BannerCarousel({
 
       return () => clearInterval(interval);
     }
-  }, [autoPlay, autoPlayInterval, banners.length]);
+  }, [autoPlay, autoPlayInterval, banners.length, bannerWidth]);
 
   const handleScroll = (event: any) => {
     const contentOffsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(contentOffsetX / (BANNER_WIDTH + spacing.md));
+    const index = Math.round(contentOffsetX / (bannerWidth + bannerGap));
     setActiveIndex(index);
   };
 
@@ -66,36 +85,81 @@ export function BannerCarousel({
       <ScrollView
         ref={scrollViewRef}
         horizontal
-        pagingEnabled
+        pagingEnabled={false}
         showsHorizontalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         decelerationRate="fast"
-        snapToInterval={BANNER_WIDTH + spacing.md}
-        contentContainerStyle={styles.scrollContent}
+        snapToInterval={bannerWidth + bannerGap}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingHorizontal: spacing.md },
+        ]}
       >
         {banners.map((banner) => (
           <TouchableOpacity
             key={banner.id}
             activeOpacity={0.9}
-            style={[styles.banner, { width: BANNER_WIDTH }]}
+            style={[
+              styles.banner,
+              {
+                width: bannerWidth,
+                height: isSmallScreen ? 120 : 140,
+                marginRight: bannerGap,
+              },
+            ]}
           >
-            <LinearGradient
-              colors={banner.gradientColors}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.gradient}
-            >
-              <View style={styles.textContainer}>
-                <Text style={styles.bannerTitle}>{banner.title}</Text>
-                <Text style={styles.bannerSubtitle}>{banner.subtitle}</Text>
-              </View>
+            {banner.fullImage ? (
               <Image
-                source={{ uri: banner.image }}
-                style={styles.bannerImage}
-                resizeMode="contain"
+                source={
+                  typeof banner.image === 'string'
+                    ? { uri: banner.image }
+                    : banner.image
+                }
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="cover"
               />
-            </LinearGradient>
+            ) : (
+              <LinearGradient
+                colors={(banner.gradientColors || ['#000000', '#000000']) as [string, string, ...string[]]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.gradient}
+              >
+                <View style={styles.textContainer}>
+                  <Text
+                    style={[
+                      styles.bannerTitle,
+                      isSmallScreen && styles.bannerTitleSmall,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {banner.title}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.bannerSubtitle,
+                      isSmallScreen && styles.bannerSubtitleSmall,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {banner.subtitle}
+                  </Text>
+                </View>
+                <Image
+                  source={
+                    typeof banner.image === 'string'
+                      ? { uri: banner.image }
+                      : banner.image
+                  }
+                  style={[
+                    styles.bannerImage,
+                    isSmallScreen && styles.bannerImageSmall,
+                  ]}
+                  resizeMode="cover"
+                />
+              </LinearGradient>
+            )}
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -119,14 +183,12 @@ export function BannerCarousel({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
+    // paddingHorizontal set dynamically
   },
   banner: {
-    height: 150,
     borderRadius: borderRadius.lg,
     overflow: 'hidden',
   },
@@ -135,32 +197,50 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.md,
+    paddingRight: 0,
+    paddingVertical: spacing.md,
   },
   textContainer: {
     flex: 1,
+    paddingRight: spacing.sm,
   },
   bannerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontFamily: 'Inter-Bold',
     color: '#FFFFFF',
     marginBottom: 4,
+    lineHeight: 22,
+  },
+  bannerTitleSmall: {
+    fontSize: 15,
+    lineHeight: 19,
   },
   bannerSubtitle: {
-    fontSize: 14,
+    fontSize: 12,
     fontFamily: 'Inter-Regular',
     color: '#FFFFFF',
     opacity: 0.9,
+    lineHeight: 16,
+  },
+  bannerSubtitleSmall: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   bannerImage: {
-    width: 100,
-    height: 100,
+    width: 110,
+    height: '100%',
+    borderTopRightRadius: borderRadius.lg,
+    borderBottomRightRadius: borderRadius.lg,
+  },
+  bannerImageSmall: {
+    width: 90,
   },
   pagination: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
     gap: 6,
   },
   paginationDot: {
@@ -170,7 +250,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#D1D5DB',
   },
   paginationDotActive: {
-    width: 20,
+    width: 18,
     backgroundColor: '#9333EA',
   },
 });

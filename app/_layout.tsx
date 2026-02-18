@@ -1,3 +1,18 @@
+/**
+ * Root Layout — top-level Expo Router `<Stack>` with global providers.
+ *
+ * Provider hierarchy (outermost → innermost):
+ *   ErrorBoundary → GestureHandler → SafeArea → ReactQuery → Auth → Cart → Toast
+ *
+ * The layout gates rendering on `useFonts()` — the splash screen stays
+ * visible until Inter variants finish loading. On web only, `console.error`
+ * is monkey-patched to suppress Expo's "Unable to activate keep awake"
+ * noise that fires on every hot-reload.
+ *
+ * All child routes inherit `headerShown: false` so each tab group or
+ * screen controls its own chrome.
+ */
+
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +30,19 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
 import { AuthProvider } from '../context/AuthContext';
 import { CartProvider } from '../context/CartContext';
+import { ToastProvider } from '../context/ToastContext';
+import { LanguageProvider } from '../context/LanguageContext';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 2,
+      staleTime: 1000 * 60 * 5, // 5 minutes
+    },
+  },
+});
 
 SplashScreen.preventAutoHideAsync();
 
@@ -61,27 +89,35 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <AuthProvider>
-          <CartProvider>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="welcome" />
-              <Stack.Screen name="onboarding" />
-              <Stack.Screen name="auth" />
-              <Stack.Screen name="(pharmacy)" />
-              <Stack.Screen name="(distributor)" />
-              <Stack.Screen name="privacy" />
-              <Stack.Screen name="terms" />
-              <Stack.Screen name="help" />
-              <Stack.Screen name="about" />
-              <Stack.Screen name="+not-found" />
-            </Stack>
-            <StatusBar style="dark" />
-          </CartProvider>
-        </AuthProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaProvider>
+          <ToastProvider>
+            <LanguageProvider>
+              <QueryClientProvider client={queryClient}>
+                <AuthProvider>
+                  <CartProvider>
+                    <Stack screenOptions={{ headerShown: false }}>
+                      <Stack.Screen name="index" />
+                      <Stack.Screen name="welcome" />
+                      <Stack.Screen name="onboarding" />
+                      <Stack.Screen name="auth" />
+                      <Stack.Screen name="(pharmacy)" />
+                      <Stack.Screen name="(distributor)" />
+                      <Stack.Screen name="privacy" />
+                      <Stack.Screen name="terms" />
+                      <Stack.Screen name="help" />
+                      <Stack.Screen name="about" />
+                      <Stack.Screen name="+not-found" />
+                    </Stack>
+                    <StatusBar style="dark" />
+                  </CartProvider>
+                </AuthProvider>
+              </QueryClientProvider>
+            </LanguageProvider>
+          </ToastProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }

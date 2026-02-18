@@ -1,3 +1,14 @@
+/**
+ * IndexScreen — App entry point and auth-state router.
+ *
+ * Shows the animated splash screen for 2.5 s, then inspects auth state:
+ *   1. First-ever launch → `/onboarding` (feature intro carousel)
+ *   2. No session       → `/welcome`     (login / signup picker)
+ *   3. Authenticated    → `/(pharmacy)` or `/(distributor)` based on `user.role`
+ *
+ * Uses `router.replace` so users can't swipe back to the splash.
+ */
+
 import { useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';

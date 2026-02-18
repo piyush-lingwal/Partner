@@ -1,3 +1,10 @@
+/**
+ * HelpAndSupportScreen — FAQ and contact options.
+ *
+ * Features an accordion-style FAQ section (expandable items) and
+ * static contact cards for Phone, Email, and Chat.
+ */
+
 import React, { useState } from 'react';
 import {
   View,
@@ -56,6 +63,8 @@ export default function HelpAndSupportScreen() {
     },
   ];
 
+  // Accordion pattern: only one FAQ can be open at a time so the list
+  // stays scannable. Tapping the already-open item collapses it.
   const toggleFAQ = (index: number) => {
     setExpandedIndex(expandedIndex === index ? null : index);
   };

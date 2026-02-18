@@ -6,21 +6,39 @@ import {
   ScrollView,
   Image,
   TouchableOpacity,
-  Alert,
 } from 'react-native';
+import { useToast } from '../../context/ToastContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Trash2, Plus, Minus, ShoppingBag, ArrowRight, Tag } from 'lucide-react-native';
-import { colors, gradients, spacing, borderRadius, shadows } from '../../theme';
-import { Card, Button, EmptyState } from '../../components';
+import { Trash2, Plus, Minus, ShoppingBag, ArrowRight, Tag, Building2 } from 'lucide-react-native';
+import { colors, gradients, pharmacyColors, pharmacyGradients, spacing, borderRadius, shadows } from '../../theme';
+import { Card, Button, EmptyState, DistributorSelector } from '../../components';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
-import { orderApi } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
+import { orderApi, userApi } from '../../services/api';
+import { User } from '../../services/types';
+import { isValidUUID } from '../../utils/validation';
 
+/**
+ * Cart Screen
+ *
+ * Manages the pharmacy's shopping cart.
+ *
+ * Features:
+ * - Lists items added to the cart with quantity controls.
+ * - Allows selecting a preferred distributor (if not already linked).
+ * - Displays order summary (Subtotal, Savings, Total).
+ * - Handles checkout process and order creation.
+ *
+ * @component
+ */
 export default function CartScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const {
     items,
     updateQuantity,
@@ -31,19 +49,79 @@ export default function CartScreen() {
     getTotal,
   } = useCart();
   const [loading, setLoading] = useState(false);
+  const [showDistributorSelector, setShowDistributorSelector] = useState(false);
+  const [selectedDistributorId, setSelectedDistributorId] = useState<string | undefined>(
+    user?.linkedDistributorId || undefined
+  );
+  const [selectedDistributor, setSelectedDistributor] = useState<User | null>(null);
+
+  // Auto-select linked distributor from user profile.
+  // If pharmacy is unlinked, clear selectedDistributor so the fallback path
+  // (admin-routed order) will be used at checkout.
+  React.useEffect(() => {
+    const linkedId = user?.linkedDistributorId;
+
+    if (linkedId) {
+      setSelectedDistributorId(linkedId);
+      loadLinkedDistributor(linkedId);
+    } else {
+      setSelectedDistributorId(undefined);
+      setSelectedDistributor(null);
+    }
+  }, [user?.linkedDistributorId]);
+
+  const loadLinkedDistributor = async (distId: string) => {
+    try {
+      if (distId) {
+        const dist = await userApi.getUser(distId);
+        if (dist) setSelectedDistributor(dist);
+      }
+    } catch (error) {
+      console.error("Error loading linked distributor", error);
+    }
+  };
+
+  const handleSelectDistributor = (distributor: User) => {
+    setSelectedDistributorId(distributor.id);
+    setSelectedDistributor(distributor);
+    showToast('Distributor selected', 'success');
+  };
 
   const handleCheckout = async () => {
     if (items.length === 0) return;
 
+    // Validate user ID
+    if (!user?.id || !isValidUUID(user.id)) {
+      showToast('Invalid user session. Please log in again.', 'error');
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await orderApi.createOrder(user?.id || '', items, 'distributor1');
+      // Distributor resolution chain:
+      // 1. Manually selected distributor → 2. profileʼs linked distributor → 3. null (admin-routed)
+      // UUID validation prevents sending malformed IDs to the API.
+      let finalDistributorId = selectedDistributorId;
+
+      if (!finalDistributorId && user?.linkedDistributorId) {
+        finalDistributorId = user.linkedDistributorId;
+      }
+
+      const distributorId = finalDistributorId && isValidUUID(finalDistributorId)
+        ? finalDistributorId
+        : null;
+
+      const result = await orderApi.createOrder(user.id, items, distributorId as any);
       if (result.success) {
         clearCart();
-        router.push(`/(pharmacy)/order/${result.order?.id}` as any);
+        showToast('Order placed successfully!', 'success');
+        // router.replace prevents going "back" to an empty cart
+        router.replace('/(pharmacy)/orders' as any);
+      } else {
+        showToast(result.message || 'Failed to place order', 'error');
       }
     } catch (error) {
-      Alert.alert('Error', 'Failed to place order. Please try again.');
+      showToast('Failed to place order. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
@@ -53,12 +131,13 @@ export default function CartScreen() {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.header}>
-          <Text style={styles.title}>Cart</Text>
+          <Text style={styles.title}>{t('cart', 'title')}</Text>
         </View>
         <EmptyState
           type="cart"
-          actionLabel="Browse Products"
+          actionLabel={t('cart', 'startShopping')}
           onAction={() => router.push('/(pharmacy)/products')}
+          buttonGradientColors={pharmacyGradients.primary}
         />
       </SafeAreaView>
     );
@@ -67,9 +146,9 @@ export default function CartScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Cart</Text>
+        <Text style={styles.title}>{t('cart', 'title')}</Text>
         <TouchableOpacity onPress={clearCart}>
-          <Text style={styles.clearText}>Clear All</Text>
+          <Text style={styles.clearText}>{t('cart', 'clearAll')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -86,8 +165,8 @@ export default function CartScreen() {
                   </Text>
                   <Text style={styles.itemUnit}>{item.product.unit}</Text>
                   <View style={styles.itemPriceRow}>
-                    <Text style={styles.itemPrice}>Rs.{item.product.price}</Text>
-                    <Text style={styles.itemMrp}>Rs.{item.product.mrp}</Text>
+                    <Text style={styles.itemPrice}>₹{item.product.price}</Text>
+                    <Text style={styles.itemMrp}>₹{item.product.mrp}</Text>
                   </View>
                 </View>
               </View>
@@ -106,7 +185,7 @@ export default function CartScreen() {
                     onPress={() =>
                       updateQuantity(
                         item.product.id,
-                        Math.max(item.product.minOrderQty, item.quantity - 1)
+                        Math.max(item.product.min_order_qty, item.quantity - 1)
                       )
                     }
                   >
@@ -122,50 +201,71 @@ export default function CartScreen() {
                 </View>
 
                 <Text style={styles.itemTotal}>
-                  Rs.{(item.product.price * item.quantity).toLocaleString()}
+                  ₹{(item.product.price * item.quantity).toLocaleString()}
                 </Text>
               </View>
             </Card>
           ))}
         </View>
 
-        {getSavings() > 0 && (
-          <Card
-            variant="gradient"
-            gradientColors={gradients.success}
-            padding="md"
-            style={styles.savingsCard}
+        <View style={styles.savingsContainer}>
+          <View style={styles.savingsIcon}>
+            <Tag size={16} color={colors.success[700]} />
+          </View>
+          <Text style={styles.savingsText}>
+            {t('cart', 'youSaveAmount', { amount: getSavings().toLocaleString() })}
+          </Text>
+        </View>
+
+        <View style={styles.distributorSection}>
+          <Text style={styles.sectionTitle}>{t('cart', 'distributorOptional')}</Text>
+          <TouchableOpacity
+            style={styles.distributorButton}
+            onPress={() => setShowDistributorSelector(true)}
           >
-            <Tag size={20} color={colors.neutral[0]} />
-            <Text style={styles.savingsText}>
-              You're saving Rs.{getSavings().toLocaleString()} on this order!
+            <Building2 size={20} color={selectedDistributorId ? colors.success[500] : colors.text.tertiary} />
+            <Text style={[
+              styles.distributorButtonText,
+              selectedDistributorId && styles.distributorButtonTextSelected
+            ]}>
+              {selectedDistributor
+                ? t('cart', 'distributorName', { name: selectedDistributor.name })
+                : selectedDistributorId
+                  ? t('cart', 'distributorSelected')
+                  : t('cart', 'chooseDistributor')}
             </Text>
-          </Card>
-        )}
+            <ArrowRight size={18} color={colors.text.tertiary} />
+          </TouchableOpacity>
+          {!selectedDistributorId && (
+            <Text style={styles.directOrderHint}>
+              {t('cart', 'directOrderHint')}
+            </Text>
+          )}
+        </View>
 
         <View style={styles.summaryContainer}>
-          <Text style={styles.summaryTitle}>Order Summary</Text>
+          <Text style={styles.summaryTitle}>{t('cart', 'orderSummary')}</Text>
 
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Subtotal ({items.length} items)</Text>
-            <Text style={styles.summaryValue}>Rs.{getSubtotal().toLocaleString()}</Text>
+            <Text style={styles.summaryLabel}>{t('cart', 'subtotalItems', { qty: items.length })}</Text>
+            <Text style={styles.summaryValue}>₹{getSubtotal().toLocaleString()}</Text>
           </View>
 
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Total Savings</Text>
+            <Text style={styles.summaryLabel}>{t('cart', 'totalSavings')}</Text>
             <Text style={[styles.summaryValue, styles.savingsValue]}>
-              -Rs.{getSavings().toLocaleString()}
+              -₹{getSavings().toLocaleString()}
             </Text>
           </View>
 
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Delivery</Text>
-            <Text style={[styles.summaryValue, styles.freeText]}>FREE</Text>
+            <Text style={styles.summaryLabel}>{t('cart', 'delivery')}</Text>
+            <Text style={[styles.summaryValue, styles.freeText]}>{t('cart', 'free')}</Text>
           </View>
 
           <View style={[styles.summaryRow, styles.totalRow]}>
-            <Text style={styles.totalLabel}>Total Amount</Text>
-            <Text style={styles.totalValue}>Rs.{getTotal().toLocaleString()}</Text>
+            <Text style={styles.totalLabel}>{t('cart', 'totalAmount')}</Text>
+            <Text style={styles.totalValue}>₹{getTotal().toLocaleString()}</Text>
           </View>
         </View>
 
@@ -179,21 +279,30 @@ export default function CartScreen() {
         >
           <View style={styles.checkoutContent}>
             <View>
-              <Text style={styles.checkoutLabel}>Total</Text>
-              <Text style={styles.checkoutTotal}>Rs.{getTotal().toLocaleString()}</Text>
+              <Text style={styles.checkoutLabel}>{t('common', 'total')}</Text>
+              <Text style={styles.checkoutTotal}>₹{getTotal().toLocaleString()}</Text>
             </View>
             <Button
-              title="Place Order"
+              title={selectedDistributorId ? t('cart', 'placeOrder') : t('cart', 'placeDirectOrder')}
               onPress={handleCheckout}
               loading={loading}
               size="lg"
               icon={<ArrowRight size={20} color={colors.neutral[0]} />}
               iconPosition="right"
+              gradientColors={pharmacyGradients.primary}
               style={styles.checkoutButton}
             />
           </View>
         </LinearGradient>
       </View>
+
+      <DistributorSelector
+        visible={showDistributorSelector}
+        onClose={() => setShowDistributorSelector(false)}
+        onSelect={handleSelectDistributor}
+        linkedDistributorId={user?.linkedDistributorId}
+        selectedDistributorId={selectedDistributorId}
+      />
     </SafeAreaView>
   );
 }
@@ -269,7 +378,7 @@ const styles = StyleSheet.create({
   itemPrice: {
     fontSize: 16,
     fontFamily: 'Inter-Bold',
-    color: colors.primary[600],
+    color: pharmacyColors.primary[600],
   },
   itemMrp: {
     fontSize: 13,
@@ -316,17 +425,30 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter-Bold',
     color: colors.text.primary,
   },
-  savingsCard: {
+  savingsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: colors.success[50],
+    borderWidth: 1,
+    borderColor: colors.success[200],
     marginHorizontal: spacing.lg,
     marginBottom: spacing.lg,
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
     gap: spacing.sm,
   },
+  savingsIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.success[100],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   savingsText: {
-    fontSize: 14,
-    fontFamily: 'Inter-SemiBold',
-    color: colors.neutral[0],
+    fontSize: 13,
+    fontFamily: 'Inter-Medium',
+    color: colors.success[700],
     flex: 1,
   },
   summaryContainer: {
@@ -411,6 +533,48 @@ const styles = StyleSheet.create({
     color: colors.text.primary,
   },
   checkoutButton: {
-    minWidth: 160,
+    paddingHorizontal: spacing.xl,
   },
+  distributorSection: {
+    marginTop: spacing.md,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontFamily: 'Inter-SemiBold',
+    color: colors.text.primary,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  distributorButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.neutral[0],
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.sm,
+    borderRadius: borderRadius.md,
+    marginHorizontal: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border.light,
+    ...shadows.sm,
+  },
+  distributorButtonText: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: 'Inter-Medium',
+    color: colors.text.tertiary,
+  },
+  distributorButtonTextSelected: {
+    color: colors.success[600],
+    fontFamily: 'Inter-SemiBold',
+  },
+  directOrderHint: {
+    fontSize: 12,
+    fontFamily: 'Inter-Regular',
+    color: colors.text.tertiary,
+    marginTop: spacing.xs,
+    marginHorizontal: spacing.lg,
+    textAlign: 'center',
+  },
+
 });

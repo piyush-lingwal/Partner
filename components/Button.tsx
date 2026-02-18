@@ -1,3 +1,19 @@
+/**
+ * Button — Primary interactive element with haptic feedback.
+ *
+ * Variants:
+ * - `primary`   — Gradient background (LinearGradient), white text, haptic tap
+ * - `secondary` — Light primary tint background
+ * - `outline`   — Transparent with primary-color border
+ * - `ghost`     — No background, text-only
+ *
+ * The `primary` variant wraps content in a LinearGradient so it gets the
+ * theme gradient from the `gradients` design tokens. Other variants use
+ * standard RN background colors.
+ *
+ * Supports: loading spinner, disabled state, left/right icons, custom gradient.
+ */
+
 import React from 'react';
 import {
   TouchableOpacity,
@@ -6,7 +22,9 @@ import {
   ActivityIndicator,
   ViewStyle,
   TextStyle,
+  Platform,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, borderRadius, spacing, gradients } from '../theme';
 
@@ -20,6 +38,7 @@ interface ButtonProps {
   fullWidth?: boolean;
   icon?: React.ReactNode;
   iconPosition?: 'left' | 'right';
+  gradientColors?: string[];
   style?: ViewStyle;
   textStyle?: TextStyle;
 }
@@ -34,6 +53,7 @@ export function Button({
   fullWidth = false,
   icon,
   iconPosition = 'left',
+  gradientColors,
   style,
   textStyle,
 }: ButtonProps) {
@@ -78,13 +98,22 @@ export function Button({
   if (variant === 'primary') {
     return (
       <TouchableOpacity
-        onPress={onPress}
+        onPress={() => {
+          if (Platform.OS !== 'web') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
+          onPress();
+        }}
         disabled={isDisabled}
         activeOpacity={0.8}
-        style={[fullWidth && styles.fullWidth, style]}
+        style={[
+          fullWidth && styles.fullWidth,
+          isDisabled && { opacity: 0.5 },
+          style
+        ]}
       >
         <LinearGradient
-          colors={isDisabled ? [colors.neutral[300], colors.neutral[400]] : gradients.primary}
+          colors={(gradientColors || gradients.primary) as unknown as readonly [string, string, ...string[]]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[
@@ -103,7 +132,12 @@ export function Button({
 
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={() => {
+        if (Platform.OS !== 'web') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }
+        onPress();
+      }}
       disabled={isDisabled}
       activeOpacity={0.7}
       style={[

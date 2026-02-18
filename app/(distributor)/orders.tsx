@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,11 @@ import {
   TouchableOpacity,
   RefreshControl,
   Alert,
+  ScrollView,
 } from 'react-native';
+import { useToast } from '../../context/ToastContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import {
   Clock,
   CheckCircle,
@@ -20,22 +22,42 @@ import {
 import { colors, spacing, borderRadius } from '../../theme';
 import { Card, Badge, Button, EmptyState, SkeletonCard } from '../../components';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { orderApi } from '../../services/api';
-import { Order } from '../../services/mockData';
+import { Order } from '../../services/types';
 
-const statusFilters = [
-  { id: 'pending', label: 'Pending' },
-  { id: 'active', label: 'Active' },
-  { id: 'completed', label: 'Completed' },
-];
 
+
+/**
+ * Distributor Orders Screen
+ *
+ * Manages the order fulfillment workflow for the distributor.
+ *
+ * Features:
+ * - Lists orders with tabs for Pending, Active (Accepted/Packed/Dispatched), and Completed (Delivered/Rejected).
+ * - Allows accepting or rejecting pending orders.
+ * - Provides detailed order information including pharmacy name, items, and status.
+ * - Supports pull-to-refresh to fetch the latest orders.
+ *
+ * @component
+ */
 export default function DistributorOrdersScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const { showToast } = useToast();
+  const { t } = useLanguage();
+
+  const statusFilters = [
+    { id: 'pending', label: t('orders', 'pending') },
+    { id: 'active', label: t('orders', 'active') },
+    { id: 'completed', label: t('orders', 'completed') },
+    { id: 'cancelled', label: t('orders', 'cancelled') || 'Cancelled' },
+  ];
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState('pending');
+  // Tracks which order is being processed to disable its buttons
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
 
   const fetchOrders = async () => {
@@ -48,9 +70,12 @@ export default function DistributorOrdersScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchOrders();
-  }, []);
+  // Refresh orders every time this tab comes into focus so cancelled/updated orders are visible immediately
+  useFocusEffect(
+    useCallback(() => {
+      fetchOrders();
+    }, [user?.id])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -62,26 +87,30 @@ export default function DistributorOrdersScreen() {
     try {
       await orderApi.updateOrderStatus(orderId, 'accepted');
       await fetchOrders();
+      showToast(t('orders', 'orderAccepted'), 'success');
     } catch (error) {
-      Alert.alert('Error', 'Failed to accept order');
+      showToast(t('orders', 'failedToAccept'), 'error');
     } finally {
       setProcessingOrderId(null);
     }
   };
 
+  // Reject requires explicit confirmation because it's irreversible —
+  // the pharmacy would need to re-order from scratch
   const handleRejectOrder = (orderId: string) => {
-    Alert.alert('Reject Order', 'Are you sure you want to reject this order?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(t('orders', 'rejectOrder'), t('orders', 'rejectConfirm'), [
+      { text: t('common', 'cancel'), style: 'cancel' },
       {
-        text: 'Reject',
+        text: t('orders', 'reject'),
         style: 'destructive',
         onPress: async () => {
           setProcessingOrderId(orderId);
           try {
             await orderApi.updateOrderStatus(orderId, 'rejected', 'Order rejected by distributor');
             await fetchOrders();
+            showToast(t('orders', 'orderRejected'), 'success');
           } catch (error) {
-            Alert.alert('Error', 'Failed to reject order');
+            showToast(t('orders', 'failedToReject'), 'error');
           } finally {
             setProcessingOrderId(null);
           }
@@ -95,31 +124,40 @@ export default function DistributorOrdersScreen() {
     if (activeFilter === 'active') {
       return ['accepted', 'processing', 'packed', 'dispatched'].includes(order.status);
     }
-    return ['delivered', 'rejected', 'cancelled'].includes(order.status);
+    if (activeFilter === 'cancelled') return order.status === 'cancelled';
+    return ['delivered', 'rejected'].includes(order.status);
   });
 
   const renderOrder = ({ item }: { item: Order }) => {
     const isPending = item.status === 'pending';
     const isProcessing = processingOrderId === item.id;
 
+    const isCancelled = item.status === 'cancelled';
+    const isRejected = item.status === 'rejected';
+
     return (
       <Card
         variant="elevated"
         padding="md"
-        style={[styles.orderCard, isPending && styles.pendingOrderCard]}
+        style={[
+          styles.orderCard,
+          isPending && styles.pendingOrderCard,
+          isCancelled && styles.cancelledOrderCard,
+          isRejected && styles.rejectedOrderCard,
+        ]}
         onPress={() => router.push(`/(distributor)/order/${item.id}` as any)}
       >
         <View style={styles.orderHeader}>
           <View>
             <View style={styles.orderNumberRow}>
-              <Text style={styles.orderNumber}>{item.orderNumber}</Text>
+              <Text style={styles.orderNumber}>{item.order_number}</Text>
               {item.priority === 'urgent' && (
                 <Badge label="Urgent" variant="error" size="sm" />
               )}
             </View>
-            <Text style={styles.pharmacyName}>{item.pharmacyName}</Text>
+            <Text style={styles.pharmacyName}>{item.pharmacy_name}</Text>
             <Text style={styles.orderDate}>
-              {new Date(item.createdAt).toLocaleDateString('en-IN', {
+              {new Date(item.created_at).toLocaleDateString('en-IN', {
                 day: 'numeric',
                 month: 'short',
                 hour: '2-digit',
@@ -133,27 +171,28 @@ export default function DistributorOrdersScreen() {
               item.status === 'delivered'
                 ? 'success'
                 : item.status === 'pending'
-                ? 'warning'
-                : item.status === 'rejected'
-                ? 'error'
-                : 'info'
+                  ? 'warning'
+                  : item.status === 'rejected' || item.status === 'cancelled'
+                    ? 'error'
+                    : 'info'
             }
           />
         </View>
 
+        {/* Show at most 2 line-items plus "+N more" to keep card compact */}
         <View style={styles.orderItems}>
           {item.items.slice(0, 2).map((orderItem, index) => (
             <Text key={index} style={styles.orderItem} numberOfLines={1}>
-              {orderItem.quantity}x {orderItem.productName}
+              {orderItem.quantity}x {orderItem.product_name}
             </Text>
           ))}
           {item.items.length > 2 && (
-            <Text style={styles.moreItems}>+{item.items.length - 2} more</Text>
+            <Text style={styles.moreItems}>+{item.items.length - 2} {t('orders', 'more')}</Text>
           )}
         </View>
 
         <View style={styles.orderFooter}>
-          <Text style={styles.orderAmount}>Rs.{item.totalAmount.toLocaleString()}</Text>
+          <Text style={styles.orderAmount}>Rs.{item.total_amount.toLocaleString()}</Text>
 
           {isPending ? (
             <View style={styles.actionButtons}>
@@ -165,7 +204,7 @@ export default function DistributorOrdersScreen() {
                 <XCircle size={18} color={colors.error[500]} />
               </TouchableOpacity>
               <Button
-                title="Accept"
+                title={t('orders', 'accept')}
                 onPress={() => handleAcceptOrder(item.id)}
                 loading={isProcessing}
                 size="sm"
@@ -174,7 +213,7 @@ export default function DistributorOrdersScreen() {
             </View>
           ) : (
             <View style={styles.viewMore}>
-              <Text style={styles.viewMoreText}>View Details</Text>
+              <Text style={styles.viewMoreText}>{t('orders', 'viewDetails')}</Text>
               <ChevronRight size={16} color={colors.primary[500]} />
             </View>
           )}
@@ -186,21 +225,28 @@ export default function DistributorOrdersScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Orders</Text>
+        <Text style={styles.title}>{t('orders', 'receivedOrders')}</Text>
       </View>
 
-      <View style={styles.filtersContainer}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ height: 48, flexGrow: 0 }}
+        contentContainerStyle={styles.filtersContainer}
+      >
         {statusFilters.map(filter => {
           const count =
             filter.id === 'pending'
               ? orders.filter(o => o.status === 'pending').length
               : filter.id === 'active'
-              ? orders.filter(o =>
+                ? orders.filter(o =>
                   ['accepted', 'processing', 'packed', 'dispatched'].includes(o.status)
                 ).length
-              : orders.filter(o =>
-                  ['delivered', 'rejected', 'cancelled'].includes(o.status)
-                ).length;
+                : filter.id === 'cancelled'
+                  ? orders.filter(o => o.status === 'cancelled').length
+                  : orders.filter(o =>
+                    ['delivered', 'rejected'].includes(o.status)
+                  ).length;
 
           return (
             <TouchableOpacity
@@ -236,7 +282,7 @@ export default function DistributorOrdersScreen() {
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
 
       {loading ? (
         <View style={styles.loadingContainer}>
@@ -247,7 +293,7 @@ export default function DistributorOrdersScreen() {
           ))}
         </View>
       ) : filteredOrders.length === 0 ? (
-        <EmptyState type="orders" title={`No ${activeFilter} orders`} />
+        <EmptyState type="orders" title={t('orders', 'noOrders')} />
       ) : (
         <FlatList
           data={filteredOrders}
@@ -278,27 +324,29 @@ const styles = StyleSheet.create({
   },
   filtersContainer: {
     flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
     marginBottom: spacing.md,
-    gap: spacing.sm,
+    gap: 6,
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: borderRadius.full,
+    justifyContent: 'center',
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
     backgroundColor: colors.neutral[0],
     borderWidth: 1,
     borderColor: colors.border.light,
-    gap: spacing.xs,
+    gap: 4,
   },
   filterChipActive: {
     backgroundColor: colors.primary[500],
     borderColor: colors.primary[500],
   },
   filterChipText: {
-    fontSize: 13,
+    fontSize: 12,
     fontFamily: 'Inter-Medium',
     color: colors.text.secondary,
   },
@@ -341,6 +389,16 @@ const styles = StyleSheet.create({
   pendingOrderCard: {
     borderLeftWidth: 3,
     borderLeftColor: colors.warning[500],
+  },
+  cancelledOrderCard: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.error[500],
+    opacity: 0.75,
+  },
+  rejectedOrderCard: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.error[500],
+    opacity: 0.75,
   },
   orderHeader: {
     flexDirection: 'row',

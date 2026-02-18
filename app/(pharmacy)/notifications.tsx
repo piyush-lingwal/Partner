@@ -21,11 +21,25 @@ import {
 import { colors, spacing, borderRadius } from '../../theme';
 import { Card, EmptyState } from '../../components';
 import { notificationApi } from '../../services/api';
-import { Notification } from '../../services/mockData';
+import { Notification } from '../../services/types';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
+/**
+ * Pharmacy Notifications Screen
+ *
+ * Displays notifications relevant to the pharmacy.
+ *
+ * Features:
+ * - List of notifications (Order updates, Rewards, Stock alerts).
+ * - Mark as read functionality.
+ * - Deep linking to relevant actions (e.g., Order details).
+ *
+ * @component
+ */
 export default function NotificationsScreen() {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,11 +64,17 @@ export default function NotificationsScreen() {
     fetchNotifications();
   };
 
+  // Optimistic: update all items locally so the UI clears unread
+  // indicators instantly, without a full re-fetch
   const handleMarkAllRead = async () => {
-    await notificationApi.markAllAsRead();
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
+    if (user?.id) {
+      await notificationApi.markAllAsRead(user.id);
+      setNotifications(notifications.map(n => ({ ...n, read: true })));
+    }
   };
 
+  // Mark individual notification read, then deep-link to the relevant
+  // screen (e.g. order detail) based on action_type + action_id
   const handleNotificationPress = async (notification: Notification) => {
     if (!notification.read) {
       await notificationApi.markAsRead(notification.id);
@@ -63,8 +83,10 @@ export default function NotificationsScreen() {
       );
     }
 
-    if (notification.actionType === 'order' && notification.actionId) {
-      router.push(`/(pharmacy)/order/${notification.actionId}` as any);
+    if (notification.action_type === 'order' && notification.action_id) {
+      router.push(`/(pharmacy)/order/${notification.action_id}` as any);
+    } else if (notification.action_type === 'chat' && notification.action_id) {
+      router.push(`/(pharmacy)/chat/${notification.action_id}` as any);
     }
   };
 
@@ -106,10 +128,10 @@ export default function NotificationsScreen() {
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const minutes = Math.floor(diff / (1000 * 60));
 
-    if (days > 0) return `${days}d ago`;
-    if (hours > 0) return `${hours}h ago`;
-    if (minutes > 0) return `${minutes}m ago`;
-    return 'Just now';
+    if (days > 0) return t('notifications', 'daysAgo', { n: days });
+    if (hours > 0) return t('notifications', 'hoursAgo', { n: hours });
+    if (minutes > 0) return t('notifications', 'minutesAgo', { n: minutes });
+    return t('notifications', 'justNow');
   };
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -135,7 +157,7 @@ export default function NotificationsScreen() {
           <Text style={styles.notificationMessage} numberOfLines={2}>
             {item.message}
           </Text>
-          <Text style={styles.notificationTime}>{formatTime(item.createdAt)}</Text>
+          <Text style={styles.notificationTime}>{formatTime(item.created_at)}</Text>
         </View>
       </View>
     </Card>
@@ -147,7 +169,7 @@ export default function NotificationsScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <ArrowLeft size={24} color={colors.text.primary} />
         </TouchableOpacity>
-        <Text style={styles.title}>Notifications</Text>
+        <Text style={styles.title}>{t('notifications', 'title')}</Text>
         {unreadCount > 0 && (
           <TouchableOpacity onPress={handleMarkAllRead} style={styles.markReadButton}>
             <CheckCheck size={20} color={colors.primary[500]} />
@@ -157,7 +179,7 @@ export default function NotificationsScreen() {
 
       {unreadCount > 0 && (
         <View style={styles.unreadBanner}>
-          <Text style={styles.unreadText}>{unreadCount} unread notifications</Text>
+          <Text style={styles.unreadText}>{unreadCount} {t('notifications', 'unreadNotifications')}</Text>
         </View>
       )}
 

@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email TEXT,
     address TEXT DEFAULT '',
     city TEXT DEFAULT '',
+    state TEXT DEFAULT '',
+    shop_name TEXT DEFAULT '',
+    referral_code TEXT DEFAULT '',
+    partner_id TEXT UNIQUE,
+    linked_distributor_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     gst_number TEXT,
     license_number TEXT,
     coupon_code TEXT,
@@ -23,17 +28,46 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Create indexes for faster lookups
+CREATE INDEX IF NOT EXISTS idx_profiles_partner_id ON public.profiles(partner_id);
+CREATE INDEX IF NOT EXISTS idx_profiles_linked_distributor ON public.profiles(linked_distributor_id);
+
 -- Create profile on user signup
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
+DECLARE
+    user_role TEXT;
+    user_kyc TEXT;
+    user_partner_id TEXT;
+    user_coupon_code TEXT;
 BEGIN
-    INSERT INTO public.profiles (id, name, email, phone, role)
+    user_role := COALESCE(NEW.raw_user_meta_data->>'role', 'pharmacy');
+    
+    -- Generate role-specific Partner ID (for admin/display)
+    IF user_role = 'distributor' THEN
+        user_kyc := 'pending';
+        -- Generate Partner ID: D + 8 random alphanumeric chars
+        user_partner_id := 'D' || upper(substr(md5(random()::text || NEW.id::text), 1, 8));
+    ELSE
+        user_kyc := NULL;
+        -- Generate Partner ID: P + 8 random alphanumeric chars
+        user_partner_id := 'P' || upper(substr(md5(random()::text || NEW.id::text), 1, 8));
+    END IF;
+
+    -- Generate separate Coupon Code (8 chars, for referrals/linking)
+    user_coupon_code := upper(substr(md5(random()::text || clock_timestamp()::text || NEW.id::text), 1, 8));
+
+    -- Insert profile with separate partner_id and coupon_code
+    INSERT INTO public.profiles (id, name, email, phone, role, kyc_status, partner_id, coupon_code)
     VALUES (
         NEW.id,
         COALESCE(NEW.raw_user_meta_data->>'name', 'User'),
         NEW.email,
         NEW.phone,
-        COALESCE(NEW.raw_user_meta_data->>'role', 'pharmacy')
+        user_role,
+        user_kyc,
+        user_partner_id,
+        user_coupon_code
     );
     RETURN NEW;
 END;
@@ -44,6 +78,24 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- =====================================================
+-- PHARMACY-DISTRIBUTOR RELATIONSHIP TRACKING
+-- =====================================================
+CREATE TABLE IF NOT EXISTS public.pharmacy_distributor_links (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    pharmacy_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    distributor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    linked_at TIMESTAMPTZ DEFAULT NOW(),
+    unlinked_at TIMESTAMPTZ,
+    status TEXT CHECK (status IN ('active', 'inactive')) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create indexes for faster lookups
+CREATE INDEX IF NOT EXISTS idx_links_pharmacy ON public.pharmacy_distributor_links(pharmacy_id);
+CREATE INDEX IF NOT EXISTS idx_links_distributor ON public.pharmacy_distributor_links(distributor_id);
+CREATE INDEX IF NOT EXISTS idx_links_status ON public.pharmacy_distributor_links(status);
 
 -- =====================================================
 -- CATEGORIES TABLE
@@ -237,6 +289,72 @@ CREATE POLICY "Users can view own transactions" ON public.eco_transactions
     FOR SELECT USING (user_id = auth.uid());
 
 -- =====================================================
+-- CONVERSATIONS TABLE (Chat between pharmacy & distributor)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS public.conversations (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    pharmacy_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    distributor_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    last_message TEXT,
+    last_message_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(pharmacy_id, distributor_id)
+);
+
+ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
+
+-- Users can view their own conversations
+CREATE POLICY "Users can view own conversations"
+    ON public.conversations FOR SELECT
+    USING (auth.uid() = pharmacy_id OR auth.uid() = distributor_id);
+
+-- Users can create conversations they are part of
+CREATE POLICY "Users can create own conversations"
+    ON public.conversations FOR INSERT
+    WITH CHECK (auth.uid() = pharmacy_id OR auth.uid() = distributor_id);
+
+-- Users can update their own conversations (e.g. last_message)
+CREATE POLICY "Users can update own conversations"
+    ON public.conversations FOR UPDATE
+    USING (auth.uid() = pharmacy_id OR auth.uid() = distributor_id);
+
+-- =====================================================
+-- MESSAGES TABLE (Individual chat messages)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS public.messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    conversation_id UUID NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+    sender_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+
+-- Users can view messages in their conversations
+CREATE POLICY "Users can view messages in own conversations"
+    ON public.messages FOR SELECT
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.conversations c
+            WHERE c.id = conversation_id
+            AND (c.pharmacy_id = auth.uid() OR c.distributor_id = auth.uid())
+        )
+    );
+
+-- Users can send messages in their conversations
+CREATE POLICY "Users can send messages in own conversations"
+    ON public.messages FOR INSERT
+    WITH CHECK (
+        auth.uid() = sender_id
+        AND EXISTS (
+            SELECT 1 FROM public.conversations c
+            WHERE c.id = conversation_id
+            AND (c.pharmacy_id = auth.uid() OR c.distributor_id = auth.uid())
+        )
+    );
+
+-- =====================================================
 -- INDEXES FOR PERFORMANCE
 -- =====================================================
 CREATE INDEX IF NOT EXISTS idx_orders_pharmacy_id ON public.orders(pharmacy_id);
@@ -247,6 +365,10 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON public.notifications(use
 CREATE INDEX IF NOT EXISTS idx_stock_items_distributor_id ON public.stock_items(distributor_id);
 CREATE INDEX IF NOT EXISTS idx_eco_transactions_user_id ON public.eco_transactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON public.products(category);
+CREATE INDEX IF NOT EXISTS idx_conversations_pharmacy_id ON public.conversations(pharmacy_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_distributor_id ON public.conversations(distributor_id);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON public.messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_messages_created_at ON public.messages(created_at);
 
 -- =====================================================
 -- SEED DATA (Optional - Categories)

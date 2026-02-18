@@ -1,3 +1,17 @@
+/**
+ * Badge — Compact status/label indicator.
+ *
+ * Renders a pill-shaped badge with semantic color variants:
+ * - `default`  — Primary theme color background
+ * - `success`  — Green (order delivered, verified, etc.)
+ * - `warning`  — Amber (low stock, pending, etc.)
+ * - `error`    — Red (rejected, failed, etc.)
+ * - `info`     — Blue (informational)
+ * - `outline`  — Transparent with border
+ *
+ * Accepts an optional leading `icon` (any React node).
+ */
+
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { colors, borderRadius, spacing } from '../theme';

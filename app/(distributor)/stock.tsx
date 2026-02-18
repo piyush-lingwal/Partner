@@ -19,20 +19,34 @@ import { colors, spacing, borderRadius } from '../../theme';
 import { Card, Badge, SkeletonCard } from '../../components';
 import { useAuth } from '../../context/AuthContext';
 import { stockApi } from '../../services/api';
-import { StockItem } from '../../services/mockData';
+import { StockItem } from '../../services/types';
+import { useLanguage } from '../../context/LanguageContext';
 
-const stockFilters = [
-  { id: 'all', label: 'All' },
-  { id: 'low', label: 'Low Stock' },
-  { id: 'healthy', label: 'Healthy' },
-];
-
+/**
+ * Stock Management Screen
+ *
+ * Dashboard for managing inventory levels.
+ *
+ * Features:
+ * - Lists stock items with status indicators (Low, Healthy, Critical).
+ * - Filters for Low Stock items to prioritize replenishment.
+ * - Visual progress bars for stock levels.
+ *
+ * @component
+ */
 export default function StockScreen() {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
+
+  const stockFilters = [
+    { id: 'all', label: t('common', 'all') },
+    { id: 'low', label: t('stock', 'lowStock') },
+    { id: 'healthy', label: t('stock', 'healthy') },
+  ];
 
   const fetchStock = async () => {
     try {
@@ -53,14 +67,21 @@ export default function StockScreen() {
     fetchStock();
   };
 
+  // Four-tier status system:
+  //  - critical: below min_stock (reorder immediately)
+  //  - low: < 30% capacity (plan a reorder)
+  //  - moderate: 30-59% (comfortable buffer)
+  //  - healthy: 60%+ (well stocked)
   const getStockStatus = (item: StockItem) => {
-    const percentage = (item.currentStock / item.maxStock) * 100;
-    if (item.currentStock < item.minStock) return 'critical';
+    const percentage = (item.current_stock / item.max_stock) * 100;
+    if (item.current_stock < item.min_stock) return 'critical';
     if (percentage < 30) return 'low';
     if (percentage < 60) return 'moderate';
     return 'healthy';
   };
 
+  // "Low Stock" filter includes critical + low so distributors see everything
+  // that needs attention in a single view
   const filteredStock = stockItems.filter(item => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'low') {
@@ -71,12 +92,12 @@ export default function StockScreen() {
   });
 
   const lowStockCount = stockItems.filter(
-    item => item.currentStock < item.minStock
+    item => item.current_stock < item.min_stock
   ).length;
 
   const renderStockItem = ({ item }: { item: StockItem }) => {
     const status = getStockStatus(item);
-    const percentage = Math.round((item.currentStock / item.maxStock) * 100);
+    const percentage = Math.round((item.current_stock / item.max_stock) * 100);
 
     const getStatusConfig = () => {
       switch (status) {
@@ -84,28 +105,28 @@ export default function StockScreen() {
           return {
             color: colors.error[500],
             bgColor: colors.error[50],
-            label: 'Critical',
+            label: t('stock', 'critical'),
             icon: <AlertTriangle size={16} color={colors.error[500]} />,
           };
         case 'low':
           return {
             color: colors.warning[500],
             bgColor: colors.warning[50],
-            label: 'Low',
+            label: t('stock', 'low'),
             icon: <TrendingDown size={16} color={colors.warning[500]} />,
           };
         case 'moderate':
           return {
             color: colors.secondary[500],
             bgColor: colors.secondary[50],
-            label: 'Moderate',
+            label: t('stock', 'moderate'),
             icon: <Package size={16} color={colors.secondary[500]} />,
           };
         default:
           return {
             color: colors.success[500],
             bgColor: colors.success[50],
-            label: 'Healthy',
+            label: t('stock', 'healthy'),
             icon: <CheckCircle size={16} color={colors.success[500]} />,
           };
       }
@@ -117,7 +138,7 @@ export default function StockScreen() {
       <Card variant="elevated" padding="md" style={styles.stockCard}>
         <View style={styles.stockHeader}>
           <View style={styles.stockInfo}>
-            <Text style={styles.productName}>{item.productName}</Text>
+            <Text style={styles.productName}>{item.product_name}</Text>
             <Text style={styles.category}>{item.category}</Text>
           </View>
           <Badge
@@ -126,10 +147,10 @@ export default function StockScreen() {
               status === 'critical'
                 ? 'error'
                 : status === 'low'
-                ? 'warning'
-                : status === 'moderate'
-                ? 'info'
-                : 'success'
+                  ? 'warning'
+                  : status === 'moderate'
+                    ? 'info'
+                    : 'success'
             }
             icon={config.icon}
           />
@@ -137,15 +158,15 @@ export default function StockScreen() {
 
         <View style={styles.stockDetails}>
           <View style={styles.stockRow}>
-            <Text style={styles.stockLabel}>Current Stock</Text>
+            <Text style={styles.stockLabel}>{t('stock', 'currentStock')}</Text>
             <Text style={styles.stockValue}>
-              {item.currentStock} {item.unit}
+              {item.current_stock} {item.unit}
             </Text>
           </View>
           <View style={styles.stockRow}>
-            <Text style={styles.stockLabel}>Min / Max</Text>
+            <Text style={styles.stockLabel}>{t('stock', 'minMax')}</Text>
             <Text style={styles.stockValueSmall}>
-              {item.minStock} / {item.maxStock} {item.unit}
+              {item.min_stock} / {item.max_stock} {item.unit}
             </Text>
           </View>
         </View>
@@ -166,7 +187,7 @@ export default function StockScreen() {
         </View>
 
         <Text style={styles.lastUpdated}>
-          Last updated: {new Date(item.lastUpdated).toLocaleDateString('en-IN')}
+          {t('common', 'lastUpdated')}: {new Date(item.last_updated).toLocaleDateString('en-IN')}
         </Text>
       </Card>
     );
@@ -175,7 +196,7 @@ export default function StockScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Stock Dashboard</Text>
+        <Text style={styles.title}>{t('stock', 'title')}</Text>
       </View>
 
       {lowStockCount > 0 && (
@@ -187,7 +208,7 @@ export default function StockScreen() {
         >
           <AlertTriangle size={20} color={colors.neutral[0]} />
           <Text style={styles.alertText}>
-            {lowStockCount} item{lowStockCount > 1 ? 's' : ''} below minimum stock level
+            {t('stock', 'lowStockCount', { count: lowStockCount })}
           </Text>
         </Card>
       )}
@@ -198,11 +219,11 @@ export default function StockScreen() {
             filter.id === 'all'
               ? stockItems.length
               : filter.id === 'low'
-              ? stockItems.filter(item => {
+                ? stockItems.filter(item => {
                   const status = getStockStatus(item);
                   return status === 'critical' || status === 'low';
                 }).length
-              : stockItems.filter(item => {
+                : stockItems.filter(item => {
                   const status = getStockStatus(item);
                   return status === 'healthy' || status === 'moderate';
                 }).length;
@@ -233,6 +254,11 @@ export default function StockScreen() {
               <SkeletonCard lines={3} />
             </View>
           ))}
+        </View>
+      ) : stockItems.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Package size={48} color={colors.neutral[400]} />
+          <Text style={styles.emptyText}>{t('stock', 'noStockItems')}</Text>
         </View>
       ) : (
         <FlatList
@@ -387,4 +413,16 @@ const styles = StyleSheet.create({
     color: colors.text.tertiary,
     marginTop: spacing.sm,
   },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
+    gap: spacing.md,
+  },
+  emptyText: {
+    fontSize: 16,
+    fontFamily: 'Inter-Medium',
+    color: colors.text.secondary,
+  }
 });

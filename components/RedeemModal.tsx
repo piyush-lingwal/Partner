@@ -1,3 +1,21 @@
+/**
+ * RedeemModal — EcoCoin cashout flow (slide-up bottom sheet).
+ *
+ * Lets the user redeem EcoCoins (1:1 with ₹) via UPI or bank transfer.
+ * The modal enforces a `minimumRequired` threshold (default 100) before the
+ * form is shown. Key validation rules:
+ * - Amount must be between `minimumRequired` and `balance`.
+ * - UPI: must contain '@'.
+ * - Bank: account number ≥ 9 digits, IFSC exactly 11 chars.
+ *
+ * On successful submission the modal shows a success overlay with an
+ * estimated 24-hour processing time. The full form resets on close so
+ * re-opening is always a clean slate.
+ *
+ * Note: This is a client-side mock — no backend API is called yet.
+ * The `handleSubmit` just flips to the success screen locally.
+ */
+
 import React, { useState } from 'react';
 import {
   View,
@@ -137,7 +155,7 @@ export function RedeemModal({
               {paymentMethod === 'upi' ? 'UPI ID' : 'bank account'} within 24 hours.
             </Text>
             <Button
-              label="Done"
+              title="Done"
               onPress={handleSuccessClose}
               style={styles.successButton}
             />
@@ -319,7 +337,7 @@ export function RedeemModal({
 
           {canRedeem && (
             <View style={styles.footer}>
-              <Button label="Redeem Now" onPress={handleSubmit} />
+              <Button title="Redeem Now" onPress={handleSubmit} />
             </View>
           )}
         </View>

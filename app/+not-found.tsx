@@ -1,3 +1,10 @@
+/**
+ * NotFoundScreen — Expo Router catch-all for unmatched routes.
+ *
+ * Displays a simple "This screen doesn't exist" message with a
+ * link back to the root. Mapped via the `+not-found.tsx` convention.
+ */
+
 import { Link, Stack } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 

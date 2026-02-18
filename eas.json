@@ -1,0 +1,51 @@
+{
+  "cli": {
+    "version": ">= 16.28.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "APP_ENV": "development"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk",
+        "image": "latest"
+      },
+      "env": {
+        "APP_ENV": "preview",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://khcwocevmhhaeyiwrnoy.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoY3dvY2V2bWhoYWV5aXdybm95Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjgyNDQ0NTQsImV4cCI6MjA4MzgyMDQ1NH0.vkIqtfnQM0VfrfMQ_kHXgedZ2w6-WhKrppHA48C1SFs"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://khcwocevmhhaeyiwrnoy.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoY3dvY2V2bWhoYWV5aXdybm95Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjgyNDQ0NTQsImV4cCI6MjA4MzgyMDQ1NH0.vkIqtfnQM0VfrfMQ_kHXgedZ2w6-WhKrppHA48C1SFs"
+      },
+      "android": {
+        "buildType": "apk",
+        "image": "latest"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "serviceAccountKeyPath": "./google-services.json",
+        "track": "internal"
+      },
+      "ios": {
+        "appleId": "your-apple-id@email.com",
+        "ascAppId": "your-app-store-connect-app-id"
+      }
+    }
+  }
+}

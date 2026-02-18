@@ -11,24 +11,45 @@ import {
   MapPin,
   Building,
   Phone,
+  FileText,
 } from 'lucide-react-native';
+import { useToast } from '../../../context/ToastContext';
+import { useAuth } from '../../../context/AuthContext';
+import { useLanguage } from '../../../context/LanguageContext'; // Added hook import
+import { generateOrderReceiptPdf } from '../../../utils/pdfGenerator';
 import { colors, spacing, borderRadius } from '../../../theme';
-import { Card, Badge, SkeletonLoader } from '../../../components';
+import { Card, Badge, SkeletonLoader, Button } from '../../../components';
 import { orderApi } from '../../../services/api';
-import { Order, OrderStatus } from '../../../services/mockData';
+import { Order, OrderStatus } from '../../../services/types';
 
-const statusSteps: { status: OrderStatus; label: string; icon: React.ReactNode }[] = [
-  { status: 'pending', label: 'Order Placed', icon: <Clock size={18} color={colors.neutral[0]} /> },
-  { status: 'accepted', label: 'Confirmed', icon: <CheckCircle size={18} color={colors.neutral[0]} /> },
-  { status: 'processing', label: 'Processing', icon: <Package size={18} color={colors.neutral[0]} /> },
-  { status: 'packed', label: 'Packed', icon: <Package size={18} color={colors.neutral[0]} /> },
-  { status: 'dispatched', label: 'Dispatched', icon: <Truck size={18} color={colors.neutral[0]} /> },
-  { status: 'delivered', label: 'Delivered', icon: <CheckCircle size={18} color={colors.neutral[0]} /> },
+const statusSteps: { status: OrderStatus; labelKey: string; icon: React.ReactNode }[] = [
+  { status: 'pending', labelKey: 'orderPlaced', icon: <Clock size={18} color={colors.neutral[0]} /> },
+  { status: 'accepted', labelKey: 'confirmed', icon: <CheckCircle size={18} color={colors.neutral[0]} /> },
+  { status: 'processing', labelKey: 'processing', icon: <Package size={18} color={colors.neutral[0]} /> },
+  { status: 'packed', labelKey: 'packed', icon: <Package size={18} color={colors.neutral[0]} /> },
+  { status: 'dispatched', labelKey: 'dispatched', icon: <Truck size={18} color={colors.neutral[0]} /> },
+  { status: 'delivered', labelKey: 'delivered', icon: <CheckCircle size={18} color={colors.neutral[0]} /> },
 ];
 
+/**
+ * Order Detail Screen
+ *
+ * Displays comprehensive details for a specific order.
+ *
+ * Features:
+ * - Order status visualizer (Timeline).
+ * - List of purchased items with quantities and prices.
+ * - Distributor contact information.
+ * - Receipt download functionality.
+ *
+ * @component
+ */
 export default function OrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const { t } = useLanguage(); // Added hook
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -45,6 +66,19 @@ export default function OrderDetailScreen() {
     }
   };
 
+  // Receipt is a PDF generated on-device via the pdfGenerator utility;
+  // avoids sending order data to an external service
+  const handleDownloadReceipt = async () => {
+    if (!order || !user) return;
+    try {
+      await generateOrderReceiptPdf(order, user);
+    } catch (error) {
+      showToast('Failed to generate receipt', 'error');
+    }
+  };
+
+  // Map current status to its position in the timeline array
+  // so the progress bar can highlight completed steps
   const getCurrentStepIndex = () => {
     if (!order) return 0;
     const index = statusSteps.findIndex(s => s.status === order.status);
@@ -95,7 +129,7 @@ export default function OrderDetailScreen() {
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
             <ArrowLeft size={24} color={colors.text.primary} />
           </TouchableOpacity>
-          <Text style={styles.title}>Order Not Found</Text>
+          <Text style={styles.title}>{t('orders', 'noOrdersFound')}</Text>
         </View>
       </SafeAreaView>
     );
@@ -110,7 +144,7 @@ export default function OrderDetailScreen() {
           <ArrowLeft size={24} color={colors.text.primary} />
         </TouchableOpacity>
         <View style={styles.headerContent}>
-          <Text style={styles.title}>{order.orderNumber}</Text>
+          <Text style={styles.title}>{order.order_number}</Text>
           <Badge
             label={order.status.charAt(0).toUpperCase() + order.status.slice(1)}
             variant={getStatusVariant(order.status)}
@@ -120,7 +154,7 @@ export default function OrderDetailScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false} style={styles.content}>
         <Card variant="elevated" padding="lg" style={styles.timelineCard}>
-          <Text style={styles.sectionTitle}>Order Timeline</Text>
+          <Text style={styles.sectionTitle}>{t('orders', 'orderTimeline')}</Text>
           <View style={styles.timeline}>
             {statusSteps.slice(0, order.status === 'delivered' ? 6 : currentStep + 2).map((step, index) => {
               const isCompleted = index <= currentStep;
@@ -152,7 +186,7 @@ export default function OrderDetailScreen() {
                     <Text
                       style={[styles.timelineLabel, isCompleted && styles.timelineLabelCompleted]}
                     >
-                      {step.label}
+                      {t('orders', step.labelKey)}
                     </Text>
                     {timelineEvent && (
                       <Text style={styles.timelineTime}>
@@ -175,33 +209,33 @@ export default function OrderDetailScreen() {
         </Card>
 
         <Card variant="elevated" padding="lg" style={styles.itemsCard}>
-          <Text style={styles.sectionTitle}>Order Items</Text>
+          <Text style={styles.sectionTitle}>{t('orders', 'items')}</Text>
           {order.items.map((item, index) => (
             <View
-              key={item.productId}
+              key={item.id}
               style={[styles.itemRow, index === order.items.length - 1 && styles.itemRowLast]}
             >
               <View style={styles.itemInfo}>
-                <Text style={styles.itemName}>{item.productName}</Text>
-                <Text style={styles.itemQuantity}>Qty: {item.quantity}</Text>
+                <Text style={styles.itemName}>{item.product_name}</Text>
+                <Text style={styles.itemQuantity}>{t('cart', 'quantity')}: {item.quantity}</Text>
               </View>
               <Text style={styles.itemPrice}>Rs.{item.total.toLocaleString()}</Text>
             </View>
           ))}
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total Amount</Text>
-            <Text style={styles.totalValue}>Rs.{order.totalAmount.toLocaleString()}</Text>
+            <Text style={styles.totalLabel}>{t('orders', 'total')}</Text>
+            <Text style={styles.totalValue}>Rs.{order.total_amount.toLocaleString()}</Text>
           </View>
         </Card>
 
         <Card variant="elevated" padding="lg" style={styles.distributorCard}>
-          <Text style={styles.sectionTitle}>Distributor Details</Text>
+          <Text style={styles.sectionTitle}>{t('orders', 'distributorDetails')}</Text>
           <View style={styles.distributorInfo}>
             <View style={styles.distributorIcon}>
               <Building size={24} color={colors.primary[500]} />
             </View>
             <View style={styles.distributorText}>
-              <Text style={styles.distributorName}>{order.distributorName}</Text>
+              <Text style={styles.distributorName}>{order.distributor_name || t('orders', 'directOrderAdmin')}</Text>
               <View style={styles.distributorContact}>
                 <Phone size={14} color={colors.text.tertiary} />
                 <Text style={styles.distributorPhone}>+91 98765 43211</Text>
@@ -210,9 +244,17 @@ export default function OrderDetailScreen() {
           </View>
         </Card>
 
+        <Button
+          title={t('orders', 'downloadReceipt')}
+          onPress={handleDownloadReceipt}
+          variant="outline"
+          icon={<FileText size={20} color={colors.primary[600]} />}
+          style={styles.receiptButton}
+        />
+
         <View style={{ height: spacing.xl }} />
       </ScrollView>
-    </SafeAreaView>
+    </SafeAreaView >
   );
 }
 
@@ -233,6 +275,21 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  downloadButton: {
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.primary[50],
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: spacing.xs,
+  },
+  receiptButton: {
+    marginTop: spacing.sm,
+    marginBottom: spacing.lg,
+    borderColor: colors.primary[200],
+    backgroundColor: colors.primary[50],
   },
   headerContent: {
     flex: 1,

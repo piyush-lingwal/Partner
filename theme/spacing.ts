@@ -1,3 +1,14 @@
+/**
+ * Layout Tokens — spacing, border radius, and shadow presets.
+ *
+ * All spacing values are in density-independent pixels (dp).
+ * Use the named keys (xs, sm, md, …) instead of raw numbers to keep
+ * the layout consistent and easy to refactor globally.
+ */
+
+// ─── Spacing Scale ───────────────────────────────────────────────────────────
+// Follows a doubling-ish progression for predictable rhythm.
+
 export const spacing = {
   xs: 4,
   sm: 8,
@@ -8,6 +19,8 @@ export const spacing = {
   xxxl: 64,
 };
 
+// ─── Border Radius ───────────────────────────────────────────────────────────
+
 export const borderRadius = {
   xs: 4,
   sm: 8,
@@ -15,8 +28,11 @@ export const borderRadius = {
   lg: 16,
   xl: 20,
   xxl: 24,
-  full: 9999,
+  full: 9999,                // Fully circular (use on square elements)
 };
+
+// ─── Shadow Presets ──────────────────────────────────────────────────────────
+// Cross-platform: `shadowX` props for iOS, `elevation` for Android.
 
 export const shadows = {
   sm: {

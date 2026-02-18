@@ -1,3 +1,10 @@
+/**
+ * AuthLayout — Stack navigator for authentication flows.
+ *
+ * Routes: Login, Role Select, SignUp (deprecated/split), Pharmacy Signup, Distributor Signup, OTP.
+ * All screens have `headerShown: false` as they implement custom headers.
+ */
+
 import { Stack } from 'expo-router';
 
 export default function AuthLayout() {

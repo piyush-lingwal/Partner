@@ -6,40 +6,70 @@ import {
   FlatList,
   RefreshControl,
   TouchableOpacity,
+  Share,
+  Alert,
 } from 'react-native';
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Coins,
-  TrendingUp,
   ArrowUpRight,
   ArrowDownRight,
-  Gift,
-  Star,
   Wallet,
+  Truck,
+  Users,
+  Star,
+  Target,
 } from 'lucide-react-native';
-import { colors, gradients, spacing, borderRadius } from '../../theme';
-import { Card, SkeletonLoader, RedeemModal } from '../../components';
+import { spacing, borderRadius } from '../../theme';
+import { SkeletonLoader, RedeemModal } from '../../components';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { rewardsApi } from '../../services/api';
-import { EcoTransaction } from '../../services/mockData';
+import { EcoTransaction } from '../../services/types';
 
+/**
+ * Rewards Screen
+ *
+ * Handles the distributor's eco-coin rewards and gamification.
+ *
+ * Features:
+ * - Displays current Eco Coin balance.
+ * - Shows transaction history (Earned/Redeemed).
+ * - Provides options to redeem coins or earn more via referrals.
+ * - Social sharing functionality for referrals.
+ *
+ * @component
+ */
 export default function RewardsScreen() {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [balance, setBalance] = useState(0);
   const [transactions, setTransactions] = useState<EcoTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showRedeemModal, setShowRedeemModal] = useState(false);
 
+  // Parallel fetch: balance and transactions are independent, so use
+  // Promise.all for speed. Early-return when user is missing prevents
+  // unnecessary network calls.
   const fetchData = async () => {
+    if (!user?.id) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
       const [balanceData, transactionsData] = await Promise.all([
-        rewardsApi.getEcoBalance(user?.id || ''),
-        rewardsApi.getTransactions(user?.id || ''),
+        rewardsApi.getEcoBalance(user.id),
+        rewardsApi.getTransactions(user.id),
       ]);
       setBalance(balanceData);
       setTransactions(transactionsData);
+    } catch (error) {
+      console.error('Error fetching rewards data:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -48,13 +78,34 @@ export default function RewardsScreen() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [user?.id]);
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchData();
   };
 
+  // Share referral code via plain text message — no image dependency.
+  const handleReferral = async () => {
+    try {
+      const code = user?.couponCode || '';
+      const message =
+        `🌿 *CareSakhi Partner — Refer & Earn!*\n\n` +
+        `Join India's sustainable menstrual health supply network and earn *50 EcoCoins* on your first order!\n\n` +
+        `🎁 *My Referral Code:* ${code}\n\n` +
+        `✅ Use this code while signing up on the CareSakhi Partner app.\n` +
+        `✅ Place your first order & we both earn 50 EcoCoins!\n` +
+        `✅ Redeem EcoCoins for real rewards.\n\n` +
+        `Download the app & get started today! 🚀`;
+
+      await Share.share({ message, title: t('common', 'shareVia') });
+    } catch (error) {
+      console.error('Error sharing referral:', error);
+      Alert.alert('Error', 'Could not share referral. Please try again.');
+    }
+  };
+
+  // Aggregate earned/redeemed totals for the summary card at top of screen
   const totalEarned = transactions
     .filter(t => t.type === 'earned')
     .reduce((sum, t) => sum + t.amount, 0);
@@ -65,151 +116,137 @@ export default function RewardsScreen() {
 
   const renderTransaction = ({ item }: { item: EcoTransaction }) => {
     const isEarned = item.type === 'earned';
-
     return (
-      <View style={styles.transactionItem}>
-        <View
-          style={[
-            styles.transactionIcon,
-            { backgroundColor: isEarned ? colors.success[50] : colors.error[50] },
-          ]}
-        >
-          {isEarned ? (
-            <ArrowUpRight size={20} color={colors.success[500]} />
-          ) : (
-            <ArrowDownRight size={20} color={colors.error[500]} />
-          )}
+      <View style={s.txRow}>
+        <View style={[s.txDot, { backgroundColor: isEarned ? '#D1FAE5' : '#FCE7F3' }]}>
+          {isEarned
+            ? <ArrowUpRight size={16} color="#059669" />
+            : <ArrowDownRight size={16} color="#DB2777" />
+          }
         </View>
-        <View style={styles.transactionInfo}>
-          <Text style={styles.transactionDescription}>{item.description}</Text>
-          <Text style={styles.transactionDate}>
-            {new Date(item.createdAt).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
+        <View style={s.txMid}>
+          <Text style={s.txDesc}>{item.description}</Text>
+          <Text style={s.txDate}>
+            {new Date(item.created_at).toLocaleDateString(t('common', 'english') === 'English' ? 'en-IN' : 'hi-IN', {
+              day: 'numeric', month: 'short',
             })}
           </Text>
         </View>
-        <Text
-          style={[
-            styles.transactionAmount,
-            { color: isEarned ? colors.success[600] : colors.error[600] },
-          ]}
-        >
-          {isEarned ? '+' : '-'}{item.amount}
+        <Text style={[s.txAmt, { color: isEarned ? '#059669' : '#DB2777' }]}>
+          {isEarned ? '+' : '−'}{item.amount}
         </Text>
       </View>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>EcoCoins</Text>
-      </View>
-
+    <SafeAreaView style={s.safe} edges={['top']}>
       <FlatList
         data={transactions}
         renderItem={renderTransaction}
         keyExtractor={item => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#DB2777']} tintColor="#DB2777" />
+        }
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={s.list}
         ListHeaderComponent={
           <>
-            <Card
-              variant="gradient"
-              gradientColors={gradients.eco}
-              padding="lg"
-              style={styles.balanceCard}
+            {/* ─── Balance ─── */}
+            <LinearGradient
+              colors={['#BE185D', '#DB2777']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={s.card}
             >
-              <View style={styles.balanceHeader}>
-                <View style={styles.coinIconContainer}>
-                  <Coins size={32} color={colors.neutral[0]} />
-                </View>
-                <View style={styles.balanceInfo}>
-                  <Text style={styles.balanceLabel}>Available Balance</Text>
-                  {loading ? (
-                    <SkeletonLoader width={100} height={36} />
-                  ) : (
-                    <Text style={styles.balanceValue}>{balance}</Text>
-                  )}
-                  <Text style={styles.balanceUnit}>EcoCoins</Text>
-                </View>
-              </View>
-
-              <View style={styles.motivationBanner}>
-                <Star size={16} color={colors.warning[400]} />
-                <Text style={styles.motivationText}>
-                  Keep delivering to earn more rewards!
-                </Text>
-              </View>
+              <Text style={s.cardLabel}>{t('rewards', 'yourBalance')}</Text>
+              {loading
+                ? <SkeletonLoader width={100} height={40} />
+                : <Text style={s.cardBal}>{balance}</Text>
+              }
+              <Text style={s.cardSub}>{t('rewards', 'ecoCoins')} · {t('rewards', 'value', { amount: balance })}</Text>
 
               <TouchableOpacity
-                style={styles.redeemButton}
+                style={s.cardBtn}
                 onPress={() => setShowRedeemModal(true)}
+                activeOpacity={0.9}
               >
-                <Wallet size={20} color={colors.neutral[0]} />
-                <Text style={styles.redeemButtonText}>Redeem EcoCoins</Text>
+                <Wallet size={16} color="#BE185D" />
+                <Text style={s.cardBtnTxt}>{t('rewards', 'redeem')}</Text>
               </TouchableOpacity>
-            </Card>
+            </LinearGradient>
 
-            <View style={styles.statsRow}>
-              <Card variant="elevated" padding="md" style={styles.statCard}>
-                <View style={[styles.statIcon, { backgroundColor: colors.success[50] }]}>
-                  <TrendingUp size={20} color={colors.success[500]} />
-                </View>
-                <Text style={styles.statValue}>{totalEarned}</Text>
-                <Text style={styles.statLabel}>Total Earned</Text>
-              </Card>
-
-              <Card variant="elevated" padding="md" style={styles.statCard}>
-                <View style={[styles.statIcon, { backgroundColor: colors.secondary[50] }]}>
-                  <Gift size={20} color={colors.secondary[500]} />
-                </View>
-                <Text style={styles.statValue}>{totalRedeemed}</Text>
-                <Text style={styles.statLabel}>Redeemed</Text>
-              </Card>
+            {/* ─── Summary ─── */}
+            <View style={s.sumRow}>
+              <View style={s.sumBox}>
+                <Text style={s.sumNum}>{totalEarned}</Text>
+                <Text style={s.sumLbl}>{t('rewards', 'earned')}</Text>
+              </View>
+              <View style={s.sumDiv} />
+              <View style={s.sumBox}>
+                <Text style={[s.sumNum, { color: '#DB2777' }]}>{totalRedeemed}</Text>
+                <Text style={s.sumLbl}>{t('rewards', 'redeemed')}</Text>
+              </View>
+              <View style={s.sumDiv} />
+              <View style={s.sumBox}>
+                <Text style={s.sumNum}>{balance}</Text>
+                <Text style={s.sumLbl}>{t('rewards', 'available')}</Text>
+              </View>
             </View>
 
-            <Card variant="elevated" padding="lg" style={styles.howToEarnCard}>
-              <Text style={styles.howToEarnTitle}>How to Earn EcoCoins</Text>
+            {/* ─── Ways to Earn ─── */}
+            <Text style={s.heading}>{t('rewards', 'waysToEarn')}</Text>
+            <View style={s.earnWrap}>
               {[
-                { text: 'Complete order deliveries on time', coins: '+10-50' },
-                { text: 'Refer new pharmacies using your code', coins: '+15' },
-                { text: 'Maintain high performance rating', coins: '+50/month' },
-                { text: 'Achieve monthly delivery targets', coins: '+100' },
-              ].map((item, index) => (
-                <View key={index} style={styles.earnItem}>
-                  <Text style={styles.earnText}>{item.text}</Text>
-                  <Text style={styles.earnCoins}>{item.coins}</Text>
-                </View>
+                { Icon: Truck, label: t('rewards', 'earnDeliver'), coins: '+10–50', c: '#7C3AED' },
+                {
+                  Icon: Users,
+                  label: t('rewards', 'earnRefer'),
+                  coins: '+50',
+                  c: '#2563EB',
+                  onPress: () => handleReferral()
+                },
+                { Icon: Star, label: t('rewards', 'earnBonus'), coins: '+50/mo', c: '#D97706' },
+                { Icon: Target, label: t('rewards', 'earnTarget'), coins: '+100', c: '#059669' },
+              ].map((e, i) => (
+                <TouchableOpacity
+                  key={i}
+                  style={s.earnRow}
+                  onPress={e.onPress}
+                  disabled={!e.onPress}
+                  activeOpacity={0.7}
+                >
+                  <e.Icon size={18} color={e.c} />
+                  <Text style={s.earnTxt}>{e.label}</Text>
+                  <Text style={[s.earnTag, { color: e.c }]}>{e.coins}</Text>
+                </TouchableOpacity>
               ))}
-            </Card>
+            </View>
 
-            <Text style={styles.sectionTitle}>Transaction History</Text>
+            {/* ─── History label ─── */}
+            <Text style={s.heading}>{t('rewards', 'history')}</Text>
           </>
         }
         ListEmptyComponent={
           loading ? (
-            <View style={styles.loadingTransactions}>
+            <View style={{ gap: 10 }}>
               {[1, 2, 3].map(i => (
-                <View key={i} style={styles.transactionSkeleton}>
-                  <SkeletonLoader width={44} height={44} borderRadius={borderRadius.md} />
-                  <View style={styles.transactionSkeletonText}>
-                    <SkeletonLoader width="80%" height={14} />
-                    <SkeletonLoader width="50%" height={12} style={{ marginTop: 4 }} />
+                <View key={i} style={s.skelRow}>
+                  <SkeletonLoader width={36} height={36} borderRadius={10} />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <SkeletonLoader width="70%" height={13} />
+                    <SkeletonLoader width="40%" height={11} style={{ marginTop: 6 }} />
                   </View>
                 </View>
               ))}
             </View>
           ) : (
-            <View style={styles.emptyTransactions}>
-              <Coins size={40} color={colors.neutral[300]} />
-              <Text style={styles.emptyText}>No transactions yet</Text>
+            <View style={s.empty}>
+              <Coins size={28} color="#D4D4D8" />
+              <Text style={s.emptyTxt}>{t('rewards', 'noTransactions')}</Text>
             </View>
           )
         }
-        contentContainerStyle={styles.listContent}
       />
 
       <RedeemModal
@@ -222,210 +259,158 @@ export default function RewardsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background.secondary,
+/* ── Styles ────────────────────────────────────── */
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#FFFFFF' },
+  list: { padding: 20, paddingBottom: 40 },
+
+  /* Card */
+  card: {
+    borderRadius: 16,
+    padding: 24,
+    marginBottom: 20,
   },
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  title: {
-    fontSize: 24,
-    fontFamily: 'Inter-Bold',
-    color: colors.text.primary,
-  },
-  listContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-  },
-  balanceCard: {
-    marginBottom: spacing.lg,
-  },
-  balanceHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  coinIconContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: borderRadius.lg,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
-  },
-  balanceInfo: {},
-  balanceLabel: {
-    fontSize: 14,
+  cardLabel: {
+    fontSize: 13,
     fontFamily: 'Inter-Medium',
-    color: colors.neutral[0],
-    opacity: 0.9,
+    color: 'rgba(255,255,255,0.75)',
+    marginBottom: 4,
   },
-  balanceValue: {
-    fontSize: 36,
+  cardBal: {
+    fontSize: 44,
     fontFamily: 'Inter-Bold',
-    color: colors.neutral[0],
-    lineHeight: 44,
+    color: '#FFF',
+    lineHeight: 50,
   },
-  balanceUnit: {
-    fontSize: 14,
+  cardSub: {
+    fontSize: 13,
     fontFamily: 'Inter-Regular',
-    color: colors.neutral[0],
-    opacity: 0.8,
+    color: 'rgba(255,255,255,0.65)',
+    marginTop: 2,
+    marginBottom: 20,
   },
-  motivationBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: borderRadius.md,
-    gap: spacing.sm,
-  },
-  motivationText: {
-    fontSize: 14,
-    fontFamily: 'Inter-Medium',
-    color: colors.neutral[0],
-    flex: 1,
-  },
-  redeemButton: {
+  cardBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.neutral[0],
-    paddingVertical: 12,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.md,
-    marginTop: spacing.md,
-    gap: spacing.sm,
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFF',
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderRadius: 10,
+    gap: 8,
   },
-  redeemButtonText: {
+  cardBtnTxt: {
+    fontSize: 14,
+    fontFamily: 'Inter-SemiBold',
+    color: '#BE185D',
+  },
+
+  /* Summary */
+  sumRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FAFAFA',
+    borderRadius: 14,
+    paddingVertical: 18,
+    marginBottom: 28,
+  },
+  sumBox: { flex: 1, alignItems: 'center' },
+  sumDiv: { width: 1, height: 28, backgroundColor: '#E5E5E5' },
+  sumNum: {
+    fontSize: 20,
+    fontFamily: 'Inter-Bold',
+    color: '#18181B',
+  },
+  sumLbl: {
+    fontSize: 11,
+    fontFamily: 'Inter-Regular',
+    color: '#A1A1AA',
+    marginTop: 3,
+  },
+
+  /* Heading */
+  heading: {
     fontSize: 15,
     fontFamily: 'Inter-SemiBold',
-    color: colors.success[600],
+    color: '#27272A',
+    marginBottom: 12,
   },
-  statsRow: {
+
+  /* Earn */
+  earnWrap: {
+    backgroundColor: '#FAFAFA',
+    borderRadius: 14,
+    paddingVertical: 4,
+    paddingHorizontal: 16,
+    marginBottom: 28,
+  },
+  earnRow: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginBottom: spacing.lg,
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E5E5',
+    gap: 12,
   },
-  statCard: {
+  earnTxt: {
     flex: 1,
-    alignItems: 'center',
-  },
-  statIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm,
-  },
-  statValue: {
-    fontSize: 24,
-    fontFamily: 'Inter-Bold',
-    color: colors.text.primary,
-  },
-  statLabel: {
-    fontSize: 12,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.secondary,
-    marginTop: 2,
-  },
-  howToEarnCard: {
-    marginBottom: spacing.lg,
-  },
-  howToEarnTitle: {
-    fontSize: 16,
-    fontFamily: 'Inter-SemiBold',
-    color: colors.text.primary,
-    marginBottom: spacing.md,
-  },
-  earnItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.light,
-  },
-  earnText: {
     fontSize: 14,
     fontFamily: 'Inter-Regular',
-    color: colors.text.secondary,
-    flex: 1,
-    marginRight: spacing.sm,
+    color: '#3F3F46',
   },
-  earnCoins: {
-    fontSize: 14,
-    fontFamily: 'Inter-Bold',
-    color: colors.success[600],
-  },
-  sectionTitle: {
-    fontSize: 16,
+  earnTag: {
+    fontSize: 13,
     fontFamily: 'Inter-SemiBold',
-    color: colors.text.primary,
-    marginBottom: spacing.md,
   },
-  transactionItem: {
+
+  /* Transactions */
+  txRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.neutral[0],
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.sm,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#F4F4F5',
   },
-  transactionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: borderRadius.md,
+  txDot: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
+    marginRight: 12,
   },
-  transactionInfo: {
-    flex: 1,
-  },
-  transactionDescription: {
+  txMid: { flex: 1 },
+  txDesc: {
     fontSize: 14,
     fontFamily: 'Inter-Medium',
-    color: colors.text.primary,
+    color: '#27272A',
   },
-  transactionDate: {
-    fontSize: 12,
+  txDate: {
+    fontSize: 11,
     fontFamily: 'Inter-Regular',
-    color: colors.text.tertiary,
+    color: '#A1A1AA',
     marginTop: 2,
   },
-  transactionAmount: {
-    fontSize: 16,
-    fontFamily: 'Inter-Bold',
+  txAmt: {
+    fontSize: 15,
+    fontFamily: 'Inter-SemiBold',
   },
-  loadingTransactions: {
-    gap: spacing.sm,
-  },
-  transactionSkeleton: {
+
+  /* Skeleton / Empty */
+  skelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.neutral[0],
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
+    paddingVertical: 12,
   },
-  transactionSkeletonText: {
-    flex: 1,
-    marginLeft: spacing.md,
-  },
-  emptyTransactions: {
+  empty: {
     alignItems: 'center',
-    paddingVertical: spacing.xxl,
+    paddingVertical: 48,
+    gap: 8,
   },
-  emptyText: {
-    fontSize: 14,
+  emptyTxt: {
+    fontSize: 13,
     fontFamily: 'Inter-Regular',
-    color: colors.text.tertiary,
-    marginTop: spacing.sm,
+    color: '#A1A1AA',
   },
 });

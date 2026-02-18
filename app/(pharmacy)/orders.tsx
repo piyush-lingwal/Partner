@@ -1,39 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
-  RefreshControl,
-} from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Package, ChevronRight, Clock, Truck, CheckCircle, XCircle } from 'lucide-react-native';
-import { colors, spacing, borderRadius } from '../../theme';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { Search, ChevronRight, Clock, Truck, CheckCircle, XCircle, Filter, ChevronDown } from 'lucide-react-native';
+import { colors, pharmacyColors, spacing, borderRadius, shadows } from '../../theme';
 import { Card, Badge, EmptyState, SkeletonCard } from '../../components';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { orderApi } from '../../services/api';
-import { Order } from '../../services/mockData';
+import { Order } from '../../services/types';
+import { isValidUUID } from '../../utils/validation';
 
-const statusFilters = [
-  { id: 'all', label: 'All' },
-  { id: 'pending', label: 'Pending' },
-  { id: 'processing', label: 'Processing' },
-  { id: 'delivered', label: 'Delivered' },
-];
 
+
+/**
+ * Pharmacy Orders Screen
+ *
+ * Displays the history of orders placed by the pharmacy.
+ *
+ * Features:
+ * - List of all orders with status badges (Pending, Processing, Delivered).
+ * - Status filtering tabs.
+ * - Search by Order ID.
+ * - Navigation to detailed order view.
+ *
+ * @component
+ */
 export default function OrdersScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const { t } = useLanguage();
+
+  const statusFilters = [
+    { id: 'all', label: t('orders', 'all') },
+    { id: 'pending', label: t('orders', 'pending') },
+    { id: 'processing', label: t('orders', 'processing') },
+    { id: 'delivered', label: t('orders', 'delivered') },
+    { id: 'cancelled', label: t('orders', 'cancelled') || 'Cancelled' },
+  ];
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
+  // Guard: skip the API call if user ID is missing or malformed.
+  // This prevents the "invalid UUID" Supabase error seen on fresh sessions.
   const fetchOrders = async () => {
+    if (!user?.id || !isValidUUID(user.id)) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
-      const data = await orderApi.getOrders(user?.id || '', 'pharmacy');
+      const data = await orderApi.getOrders(user.id, 'pharmacy');
       setOrders(data);
     } finally {
       setLoading(false);
@@ -41,298 +63,392 @@ export default function OrdersScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchOrders();
-  }, []);
+  // Refresh orders every time this tab comes into focus so newly placed
+  // or updated orders are visible immediately
+  useFocusEffect(
+    useCallback(() => {
+      if (user?.id && isValidUUID(user.id)) {
+        fetchOrders();
+      } else {
+        setLoading(false);
+      }
+    }, [user?.id])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchOrders();
   };
 
+  // Combined filter: status tab + free-text search.
+  // "processing" bucket groups all in-flight states into one tab for simplicity.
   const filteredOrders = orders.filter(order => {
-    if (activeFilter === 'all') return true;
-    if (activeFilter === 'processing') {
-      return ['accepted', 'processing', 'packed', 'dispatched'].includes(order.status);
-    }
-    return order.status === activeFilter;
+    const matchesFilter = activeFilter === 'all'
+      ? true
+      : activeFilter === 'processing'
+        ? ['accepted', 'processing', 'packed', 'dispatched'].includes(order.status)
+        : order.status === activeFilter;
+
+    const matchesSearch = searchQuery
+      ? order.order_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      order.pharmacy_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      order.total_amount.toString().includes(searchQuery)
+      : true;
+
+    return matchesFilter && matchesSearch;
   });
 
-  const getStatusIcon = (status: string) => {
+  const getStatusColor = (status: string) => {
     switch (status) {
-      case 'pending':
-        return <Clock size={16} color={colors.warning[500]} />;
-      case 'accepted':
+      case 'pending': return '#F59E0B'; // Amber
       case 'processing':
+      case 'accepted':
       case 'packed':
-      case 'dispatched':
-        return <Truck size={16} color={colors.secondary[500]} />;
-      case 'delivered':
-        return <CheckCircle size={16} color={colors.success[500]} />;
-      case 'rejected':
+      case 'dispatched': return '#3B82F6'; // Blue
+      case 'delivered': return '#10B981'; // Emerald
       case 'cancelled':
-        return <XCircle size={16} color={colors.error[500]} />;
-      default:
-        return <Package size={16} color={colors.neutral[400]} />;
+      case 'rejected': return '#EF4444'; // Red
+      default: return '#6B7280';
     }
   };
 
-  const getStatusVariant = (status: string): 'warning' | 'info' | 'success' | 'error' | 'default' => {
-    switch (status) {
-      case 'pending':
-        return 'warning';
-      case 'accepted':
-      case 'processing':
-      case 'packed':
-      case 'dispatched':
-        return 'info';
-      case 'delivered':
-        return 'success';
-      case 'rejected':
-      case 'cancelled':
-        return 'error';
-      default:
-        return 'default';
-    }
+  const getStatusLabel = (status: string) => {
+    return status.charAt(0).toUpperCase() + status.slice(1);
   };
 
-  const renderOrder = ({ item }: { item: Order }) => (
-    <Card
-      variant="elevated"
-      padding="md"
-      style={styles.orderCard}
-      onPress={() => router.push(`/(pharmacy)/order/${item.id}` as any)}
-    >
-      <View style={styles.orderHeader}>
-        <View style={styles.orderInfo}>
-          <Text style={styles.orderNumber}>{item.orderNumber}</Text>
-          <Text style={styles.orderDate}>
-            {new Date(item.createdAt).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-            })}
-          </Text>
-        </View>
-        <Badge
-          label={item.status.charAt(0).toUpperCase() + item.status.slice(1)}
-          variant={getStatusVariant(item.status)}
-          icon={getStatusIcon(item.status)}
-        />
-      </View>
+  const renderOrder = ({ item }: { item: Order }) => {
+    const statusColor = getStatusColor(item.status);
 
-      <View style={styles.orderItems}>
-        {item.items.slice(0, 2).map((orderItem, index) => (
-          <Text key={index} style={styles.orderItem} numberOfLines={1}>
-            {orderItem.quantity}x {orderItem.productName}
-          </Text>
-        ))}
-        {item.items.length > 2 && (
-          <Text style={styles.moreItems}>+{item.items.length - 2} more items</Text>
-        )}
-      </View>
+    return (
+      <TouchableOpacity
+        style={styles.cardContainer}
+        activeOpacity={0.9}
+        onPress={() => router.push(`/(pharmacy)/order/${item.id}` as any)}
+      >
+        {/* Status Strip */}
+        <View style={[styles.statusStrip, { backgroundColor: statusColor }]} />
 
-      <View style={styles.orderFooter}>
-        <View>
-          <Text style={styles.distributorLabel}>Distributor</Text>
-          <Text style={styles.distributorName}>{item.distributorName}</Text>
-        </View>
-        <View style={styles.orderAmount}>
-          <Text style={styles.amountLabel}>Total</Text>
-          <Text style={styles.amountValue}>Rs.{item.totalAmount.toLocaleString()}</Text>
-        </View>
-      </View>
+        <View style={styles.cardContent}>
+          {/* Header Role */}
+          <View style={styles.cardHeader}>
+            <Text style={styles.orderId}>
+              #{item.order_number}
+            </Text>
+            <View style={styles.headerSubRow}>
+              <Text style={styles.orderDate}>
+                {new Date(item.created_at).toLocaleDateString('en-IN', {
+                  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                })}
+              </Text>
+              <View style={[styles.statusBadge, { borderColor: statusColor }]}>
+                <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                <Text style={[styles.statusText, { color: statusColor }]}>
+                  {getStatusLabel(item.status)}
+                </Text>
+              </View>
+            </View>
+          </View>
 
-      <View style={styles.viewDetails}>
-        <Text style={styles.viewDetailsText}>View Details</Text>
-        <ChevronRight size={16} color={colors.primary[500]} />
-      </View>
-    </Card>
-  );
+          {/* Divider */}
+          <View style={styles.divider} />
+
+          {/* Items Preview */}
+          <View style={styles.itemsSection}>
+            <Text style={styles.itemsLabel}>{item.items.length} {t('orders', 'items')}</Text>
+            <Text style={styles.itemsText} numberOfLines={1}>
+              {item.items.map(i => i.product_name).join(', ')}
+            </Text>
+          </View>
+
+          {/* Footer */}
+          <View style={styles.cardFooter}>
+            <View>
+              <Text style={styles.totalLabel}>{t('orders', 'total')} {t('orders', 'amount')}</Text>
+              <Text style={styles.totalValue}>₹{item.total_amount.toLocaleString()}</Text>
+            </View>
+            <View style={styles.actionBtn}>
+              <Text style={styles.actionBtnText}>{t('orders', 'trackOrder')}</Text>
+              <ChevronRight size={16} color={colors.primary[600]} />
+            </View>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>My Orders</Text>
-      </View>
-
-      <View style={styles.filtersContainer}>
-        {statusFilters.map(filter => (
-          <TouchableOpacity
-            key={filter.id}
-            style={[styles.filterChip, activeFilter === filter.id && styles.filterChipActive]}
-            onPress={() => setActiveFilter(filter.id)}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                activeFilter === filter.id && styles.filterChipTextActive,
-              ]}
-            >
-              {filter.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {loading ? (
-        <View style={styles.loadingContainer}>
-          {[1, 2, 3].map(i => (
-            <View key={i} style={styles.skeletonCard}>
-              <SkeletonCard lines={4} />
+    <View style={styles.container}>
+      {/* Heavy Header Background */}
+      <View style={styles.headerBackground}>
+        <SafeAreaView edges={['top']}>
+          <View style={styles.headerContent}>
+            <Text style={styles.headerTitle}>{t('orders', 'myOrders')}</Text>
+            <View style={styles.searchContainer}>
+              <Search size={20} color={colors.neutral[400]} style={styles.searchIcon} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder={t('orders', 'searchPlaceholder')}
+                placeholderTextColor="rgba(255,255,255,0.6)"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
             </View>
-          ))}
-        </View>
-      ) : filteredOrders.length === 0 ? (
-        <EmptyState
-          type="orders"
-          actionLabel="Browse Products"
-          onAction={() => router.push('/(pharmacy)/products')}
-        />
-      ) : (
+          </View>
+        </SafeAreaView>
+      </View>
+
+      {/* Filter Tabs */}
+      <View style={styles.tabsContainer}>
         <FlatList
-          data={filteredOrders}
-          renderItem={renderOrder}
+          horizontal
+          data={statusFilters}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsList}
           keyExtractor={item => item.id}
-          contentContainerStyle={styles.orderList}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          showsVerticalScrollIndicator={false}
+          renderItem={({ item }) => {
+            const isActive = activeFilter === item.id;
+            return (
+              <TouchableOpacity
+                style={[styles.tabItem, isActive && styles.tabItemActive]}
+                onPress={() => setActiveFilter(item.id)}
+              >
+                <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          }}
         />
-      )}
-    </SafeAreaView>
+      </View>
+
+      {/* Orders List */}
+      <View style={styles.listContainer}>
+        {loading ? (
+          <View style={styles.loadingPadding}>
+            {[1, 2, 3].map(i => (
+              <SkeletonCard key={i} lines={3} /> // Simplified Skeleton usage
+            ))}
+          </View>
+        ) : filteredOrders.length === 0 ? (
+          <EmptyState
+            type="orders"
+            title={t('orders', 'noOrdersFound')}
+            message={searchQuery ? `${t('orders', 'noResults')} "${searchQuery}"` : t('orders', 'noOrdersPlaced')}
+            actionLabel={t('orders', 'startShopping')}
+            onAction={() => router.push('/(pharmacy)/products')}
+          />
+        ) : (
+          <FlatList
+            data={filteredOrders}
+            renderItem={renderOrder}
+            keyExtractor={item => item.id}
+            contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[pharmacyColors.primary[600]]}
+                tintColor={pharmacyColors.primary[600]}
+              />
+            }
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background.secondary,
+    backgroundColor: '#F3F4F6', // Neutral gray bg
   },
-  header: {
-    paddingHorizontal: spacing.lg,
+  headerBackground: {
+    backgroundColor: '#740ad8ff', // Deep Violet
+    paddingBottom: 60, // Space for overlap
+    paddingHorizontal: spacing.xl,
+  },
+  headerContent: {
     paddingVertical: spacing.md,
   },
-  title: {
-    fontSize: 24,
+  headerTitle: {
+    fontSize: 28,
     fontFamily: 'Inter-Bold',
-    color: colors.text.primary,
+    color: '#FFFFFF',
+    marginBottom: spacing.lg,
+    textAlign: 'center',
+    letterSpacing: 0.5,
   },
-  filtersContainer: {
+  searchContainer: {
     flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    gap: spacing.sm,
-  },
-  filterChip: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.neutral[0],
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    height: 48,
     borderWidth: 1,
-    borderColor: colors.border.light,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
-  filterChipActive: {
-    backgroundColor: colors.primary[500],
-    borderColor: colors.primary[500],
+  searchIcon: {
+    marginRight: spacing.sm,
+    opacity: 0.8,
+    color: '#FFFFFF',
   },
-  filterChipText: {
-    fontSize: 13,
+  searchInput: {
+    flex: 1,
     fontFamily: 'Inter-Medium',
-    color: colors.text.secondary,
+    fontSize: 15,
+    color: '#FFFFFF',
+    height: '100%',
   },
-  filterChipTextActive: {
-    color: colors.neutral[0],
-  },
-  loadingContainer: {
-    paddingHorizontal: spacing.lg,
-  },
-  skeletonCard: {
+  tabsContainer: {
+    marginTop: -30, // Negative margin to overlap header
     marginBottom: spacing.md,
   },
-  orderList: {
+  tabsList: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
+    gap: spacing.md,
   },
-  orderCard: {
-    marginBottom: spacing.md,
+  tabItem: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 25,
+    backgroundColor: '#FFFFFF',
+    ...shadows.sm,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
-  orderHeader: {
+  tabItemActive: {
+    backgroundColor: '#8B5CF6', // Violet
+    borderColor: '#7C3AED',
+  },
+  tabText: {
+    fontSize: 14,
+    fontFamily: 'Inter-SemiBold',
+    color: '#6B7280',
+  },
+  tabTextActive: {
+    color: '#FFFFFF',
+  },
+  listContainer: {
+    flex: 1,
+  },
+  listContent: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 100,
+  },
+  loadingPadding: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  // Pro Card Styles
+  cardContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    marginBottom: spacing.lg,
+    ...shadows.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.03)',
+  },
+  statusStrip: {
+    width: 6,
+    height: '100%',
+  },
+  cardContent: {
+    flex: 1,
+    padding: spacing.md,
+  },
+  cardHeader: {
     marginBottom: spacing.sm,
   },
-  orderInfo: {},
-  orderNumber: {
+  headerSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  orderId: {
     fontSize: 16,
-    fontFamily: 'Inter-SemiBold',
+    fontFamily: 'Inter-Bold',
     color: colors.text.primary,
   },
   orderDate: {
-    fontSize: 13,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.secondary,
-    marginTop: 2,
-  },
-  orderItems: {
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.border.light,
-    marginBottom: spacing.sm,
-  },
-  orderItem: {
-    fontSize: 14,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.secondary,
-    marginBottom: 4,
-  },
-  moreItems: {
-    fontSize: 13,
+    fontSize: 12,
     fontFamily: 'Inter-Medium',
-    color: colors.primary[500],
+    color: colors.text.tertiary,
   },
-  orderFooter: {
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.5)',
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  statusText: {
+    fontSize: 11,
+    fontFamily: 'Inter-Bold',
+    textTransform: 'uppercase',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.border.light,
+    marginVertical: spacing.sm,
+    opacity: 0.5,
+  },
+  itemsSection: {
+    marginBottom: spacing.md,
+  },
+  itemsLabel: {
+    fontSize: 11,
+    fontFamily: 'Inter-Medium',
+    color: colors.text.tertiary,
+    marginBottom: 2,
+    textTransform: 'uppercase',
+  },
+  itemsText: {
+    fontSize: 14,
+    fontFamily: 'Inter-Medium',
+    color: colors.text.secondary,
+  },
+  cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-  distributorLabel: {
-    fontSize: 12,
-    fontFamily: 'Inter-Regular',
-    color: colors.text.tertiary,
-  },
-  distributorName: {
-    fontSize: 14,
+  totalLabel: {
+    fontSize: 11,
     fontFamily: 'Inter-Medium',
-    color: colors.text.primary,
-    marginTop: 2,
-  },
-  orderAmount: {
-    alignItems: 'flex-end',
-  },
-  amountLabel: {
-    fontSize: 12,
-    fontFamily: 'Inter-Regular',
     color: colors.text.tertiary,
+    textTransform: 'uppercase',
   },
-  amountValue: {
+  totalValue: {
     fontSize: 18,
     fontFamily: 'Inter-Bold',
-    color: colors.text.primary,
+    color: '#4C1D95', // Deep Violet
   },
-  viewDetails: {
+  actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.light,
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
-  viewDetailsText: {
-    fontSize: 14,
-    fontFamily: 'Inter-Medium',
-    color: colors.primary[500],
+  actionBtnText: {
+    fontSize: 13,
+    fontFamily: 'Inter-SemiBold',
+    color: colors.primary[700],
+    marginRight: 4,
   },
 });

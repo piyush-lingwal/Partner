@@ -1,3 +1,23 @@
+/**
+ * Color Palette — Design System Token Definitions
+ *
+ * The app has TWO role-based color palettes (pharmacy = purple, distributor = pink)
+ * plus shared semantic colors (success, warning, error, info, neutral).
+ *
+ * Each palette uses a 50–900 scale following Tailwind's convention:
+ * - 50–100: Backgrounds, subtle highlights
+ * - 200–300: Light borders, hover states
+ * - 400–500: Standard UI elements, icons
+ * - 600–700: Primary buttons, headings
+ * - 800–900: Dark accents, high-contrast text
+ *
+ * The default `colors` export uses the distributor (pink) theme.
+ * Pharmacy screens override with `pharmacyColors` where needed.
+ */
+
+// ─── Role-Specific Palettes ──────────────────────────────────────────────────
+
+/** Purple palette — used on pharmacy screens. */
 export const pharmacyColors = {
   primary: {
     50: '#FAF5FF',
@@ -25,6 +45,7 @@ export const pharmacyColors = {
   },
 };
 
+/** Pink palette — used on distributor screens (the app's default theme). */
 export const distributorColors = {
   primary: {
     50: '#FDF2F8',
@@ -52,6 +73,9 @@ export const distributorColors = {
   },
 };
 
+// ─── Shared Semantic Colors ──────────────────────────────────────────────────
+// Used across both roles for consistent feedback states and UI chrome.
+
 export const sharedColors = {
   success: {
     50: '#ECFDF5',
@@ -64,6 +88,18 @@ export const sharedColors = {
     700: '#047857',
     800: '#065F46',
     900: '#064E3B',
+  },
+  info: {
+    50: '#F0F9FF',
+    100: '#E0F2FE',
+    200: '#BAE6FD',
+    300: '#7DD3FC',
+    400: '#38BDF8',
+    500: '#0EA5E9',
+    600: '#0284C7',
+    700: '#0369A1',
+    800: '#075985',
+    900: '#0C4A6E',
   },
   warning: {
     50: '#FFFBEB',
@@ -120,9 +156,13 @@ export const sharedColors = {
   },
 };
 
+// ─── Merged Default Export ───────────────────────────────────────────────────
+// Uses distributor (pink) theme as the default. Components that need pharmacy
+// colors import `pharmacyColors` directly.
+
 export const colors = {
   ...sharedColors,
-  primary: pharmacyColors.primary,
+  primary: distributorColors.primary,
   secondary: {
     50: '#EEF6FF',
     100: '#D9EBFF',
@@ -135,8 +175,11 @@ export const colors = {
     800: '#1E40AF',
     900: '#1E3A8A',
   },
-  accent: pharmacyColors.accent,
+  accent: distributorColors.accent,
 };
+
+// ─── Gradient Pairs ──────────────────────────────────────────────────────────
+// Used with `expo-linear-gradient` for hero sections, buttons, and card headers.
 
 export const pharmacyGradients = {
   primary: ['#9333EA', '#A855F7'],
@@ -155,10 +198,10 @@ export const distributorGradients = {
 };
 
 export const gradients = {
-  ...pharmacyGradients,
+  ...distributorGradients,
   success: ['#10B981', '#34D399'],
   warning: ['#F59E0B', '#FBBF24'],
   error: ['#EF4444', '#F87171'],
-  eco: ['#10B981', '#34D399'],
+  eco: ['#10B981', '#34D399'],         // Used for eco-coin reward UI
   warmth: ['#F59E0B', '#FBBF24'],
 };

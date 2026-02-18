@@ -1,3 +1,14 @@
+/**
+ * OnboardingScreen — First-launch carousel introducing CareSakhi features.
+ *
+ * Shows 4 horizontally pageable slides (Welcome, Ordering, Management,
+ * EcoCoins). Animated pagination dots expand/contract in sync with scroll
+ * offset via `Animated.event`. "Skip" jumps straight to `/welcome`;
+ * the "Next" button advances one slide, becoming "Get Started" on the
+ * final slide. `completeOnboarding()` persists a flag in AsyncStorage
+ * so the carousel is only shown once per install.
+ */
+
 import React, { useState, useRef } from 'react';
 import {
   View,
@@ -81,19 +92,22 @@ export default function OnboardingScreen() {
     }
   };
 
+  // Skip bypasses remaining slides — same destination as finishing
   const handleSkip = () => {
     handleGetStarted();
   };
 
   const handleGetStarted = async () => {
+    // Persist flag in AsyncStorage so onboarding is only shown once per install
     await completeOnboarding();
+    // replace() prevents back-navigation to onboarding
     router.replace('/welcome');
   };
 
   const renderSlide = ({ item, index }: { item: OnboardingSlide; index: number }) => (
     <View style={styles.slide}>
       <LinearGradient
-        colors={item.gradient}
+        colors={item.gradient as any}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.iconContainer}
@@ -107,6 +121,7 @@ export default function OnboardingScreen() {
         <Text style={styles.description}>{item.description}</Text>
       </View>
 
+      {/* Last slide shows summary bullet points to reinforce value props before CTA */}
       {index === slides.length - 1 && (
         <View style={styles.features}>
           {[
@@ -126,13 +141,17 @@ export default function OnboardingScreen() {
     </View>
   );
 
+  // Pagination dots that expand/shrink based on scroll position.
+  // Each dot interpolates the scroll offset to derive its own width/opacity,
+  // giving the active dot a wider, fully opaque appearance.
   const renderPagination = () => (
     <View style={styles.pagination}>
       {slides.map((_, index) => {
+        // inputRange maps the scroll offset for the previous, current, and next slide
         const inputRange = [(index - 1) * width, index * width, (index + 1) * width];
         const dotWidth = scrollX.interpolate({
           inputRange,
-          outputRange: [8, 24, 8],
+          outputRange: [8, 24, 8],  // active dot is 3× wider
           extrapolate: 'clamp',
         });
         const opacity = scrollX.interpolate({
@@ -176,6 +195,8 @@ export default function OnboardingScreen() {
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
+        // useNativeDriver must be false here because dot width is a layout
+        // property that can't be animated on the native thread
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
           useNativeDriver: false,
         })}
